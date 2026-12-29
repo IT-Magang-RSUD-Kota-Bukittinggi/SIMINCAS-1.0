@@ -12,6 +12,12 @@ class DatabaseSeeder extends Seeder
             UnitSeeder::class,
             UserSeeder::class,
             MasterChecklistSeeder::class,
+            ClaimFileSeeder::class,
+            ClaimFileChecklistSeeder::class,
+            ClaimFeedbackSeeder::class,
+            NotificationSeeder::class,
+            AuditLogSeeder::class,
+            ClaimScanFileSeeder::class,
         ]);
     }
 }
