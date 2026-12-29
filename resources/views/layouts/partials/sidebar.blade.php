@@ -107,11 +107,14 @@
         @elseif ($isUnit)
             {{-- Berkas Unit Menyesuaikan --}}
             <a
-                href="{{ Route::has('unit.berkas') ? route('unit.berkas') : '#' }}"
-                class="flex items-center gap-2.5 px-3 py-2 rounded-lg font-medium transition {{ request()->routeIs('unit.berkas') ? 'bg-teal-700 text-white' : 'text-slate-700 hover:bg-slate-100' }}"
-            >
-                <span>{{ $user?->unitMenuLabel() ?? 'Berkas Unit' }}</span>
-            </a>
+                    href="{{ Route::has('unit.berkas') ? route('unit.berkas') : '#' }}"
+                    class="flex items-center justify-between gap-2 px-3 py-2 rounded-lg font-medium transition {{ request()->routeIs('unit.berkas') ? 'bg-teal-700 text-white' : 'text-slate-700 hover:bg-slate-100' }}"
+                >
+                    <span class="truncate">{{ $user?->unitMenuLabel() ?? 'Berkas Unit' }}</span>
+                    @if ($user?->unit?->unit_code)
+                        <span class="text-[10px] font-mono opacity-75 shrink-0">{{ $user->unit->unit_code }}</span>
+                    @endif
+                </a>
 
             {{-- Laporan Unit --}}
             <a

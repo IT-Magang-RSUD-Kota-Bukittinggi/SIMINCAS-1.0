@@ -72,15 +72,18 @@ class User extends Authenticatable
 
     public function unitMenuLabel(): string
     {
-        $unit = strtolower((string) ($this->unit?->unit_name ?? ''));
+        $unitName = trim((string) ($this->unit?->unit_name ?? ''));
 
-        return match (true) {
-            str_contains($unit, 'poli'), str_contains($unit, 'rawat jalan') => 'Berkas Poli Rawat Jalan',
-            str_contains($unit, 'ranap'), str_contains($unit, 'rawat inap') => 'Berkas Ranap',
-            str_contains($unit, 'igd'), str_contains($unit, 'gawat darurat') => 'Berkas IGD',
-            filled($this->unit?->unit_name) => 'Berkas ' . $this->unit->unit_name,
-            default => 'Berkas Unit',
-        };
+        if ($unitName === '') {
+            return 'Berkas Unit';
+        }
+
+        // Hindari dobel kata "Berkas" jika nama unit sudah diawali "Berkas"
+        if (str_starts_with(strtolower($unitName), 'berkas ')) {
+            return $unitName;
+        }
+
+        return 'Berkas ' . $unitName;
     }
 
     public function unit(): BelongsTo
