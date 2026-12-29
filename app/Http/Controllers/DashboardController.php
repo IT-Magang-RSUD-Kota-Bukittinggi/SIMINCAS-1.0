@@ -23,8 +23,9 @@ class DashboardController extends Controller
             return $counts;
         }
 
+        $statusNormExpr = "LOWER(REPLACE(REPLACE(TRIM(status), '-', '_'), ' ', '_'))";
         $counts['unit_issue'] = DB::table('claim_files')
-            ->whereIn('status', ['Menunggu SEP', 'Belum Lengkap', 'Perlu Revisi'])
+            ->whereNotIn(DB::raw($statusNormExpr), ['terverifikasi', 'verified'])
             ->count();
 
         if (Schema::hasTable('units') && Schema::hasColumn('claim_files', 'unit_id')) {
@@ -36,9 +37,19 @@ class DashboardController extends Controller
                 $base = DB::table('claim_files as cf')
                     ->leftJoin('units as u', 'u.unit_id', '=', 'cf.unit_id');
 
-                $counts['poli'] = (clone $base)->whereIn(DB::raw($typeCol), ['Poli', 'Rawat Jalan'])->count();
-                $counts['ranap'] = (clone $base)->whereIn(DB::raw($typeCol), ['Ranap', 'Rawat Inap'])->count();
-                $counts['igd'] = (clone $base)->where(DB::raw($typeCol), 'IGD')->count();
+                $typeNormExpr = "LOWER(REPLACE(REPLACE(TRIM({$typeCol}), '-', '_'), ' ', '_'))";
+
+                $counts['poli'] = (clone $base)
+                    ->whereIn(DB::raw($typeNormExpr), ['poli', 'rawat_jalan', 'rajal'])
+                    ->count();
+
+                $counts['ranap'] = (clone $base)
+                    ->whereIn(DB::raw($typeNormExpr), ['ranap', 'rawat_inap', 'rawat_inap_rs'])
+                    ->count();
+
+                $counts['igd'] = (clone $base)
+                    ->whereIn(DB::raw($typeNormExpr), ['igd', 'ugd'])
+                    ->count();
             }
         }
 
@@ -262,14 +273,15 @@ class DashboardController extends Controller
             $countsByCategory['Semua'] = (clone $baseQuery)->count();
 
             $categoryQuery = (clone $baseQuery);
-            if ($typeCol !== null && $category !== 'Semua') {
-                $targets = match ($category) {
-                    'Ranap' => ['Ranap', 'Rawat Inap'],
-                    'IGD' => ['IGD'],
-                    default => ['Poli', 'Rawat Jalan'],
-                };
-                $categoryQuery->whereIn(DB::raw($typeCol), $targets);
-            }
+if ($typeCol !== null && $category !== 'Semua') {
+    $typeNormExpr = "LOWER(REPLACE(REPLACE(TRIM({$typeCol}), '-', '_'), ' ', '_'))";
+    $targets = match ($category) {
+        'Ranap', 'Rawat Inap' => ['ranap', 'rawat_inap', 'rawat_inap_rs'],
+        'IGD', 'UGD' => ['igd', 'ugd'],
+        default => ['poli', 'rawat_jalan', 'rajal'],
+    };
+    $categoryQuery->whereIn(DB::raw($typeNormExpr), $targets);
+}
 
             // Rekap kalender per tanggal di bulan aktif (berdasarkan kategori aktif)
             $monthRows = (clone $categoryQuery)
@@ -364,7 +376,7 @@ class DashboardController extends Controller
         }
 
         return view('dashboards.super-admin-unit', [
-            'role' => 'super_admin',
+            'role' => $this->currentRole(),
             'category' => $category,
             'sidebarCounts' => $sidebarCounts,
             'countsByCategory' => $countsByCategory,
@@ -382,6 +394,13 @@ class DashboardController extends Controller
         ]);
     }
 
+    private function currentRole(): string
+    {
+        $user = auth()->user();
+        $role = $user?->role_name ?? $user?->role;
+        return $role instanceof \BackedEnum ? (string) $role->value : (string) ($role ?? 'super_admin');
+    }
+
     public function laporan()
     {
         $sidebarCounts = $this->sidebarCounts();
@@ -390,7 +409,7 @@ class DashboardController extends Controller
             : collect();
 
         return view('dashboards.super-admin-laporan', [
-            'role' => 'super_admin',
+            'role' => $this->currentRole(),
             'sidebarCounts' => $sidebarCounts,
             'checklists' => $checklists,
         ]);
@@ -404,7 +423,7 @@ class DashboardController extends Controller
             : collect();
 
         return view('dashboards.super-admin-berkas', [
-            'role' => 'super_admin',
+            'role' => $this->currentRole(),
             'sidebarCounts' => $sidebarCounts,
             'checklists' => $checklists,
         ]);
@@ -426,26 +445,132 @@ class DashboardController extends Controller
 
     public function casemix()
     {
+        $sidebarCounts = $this->sidebarCounts();
+        $deadline = Carbon::now('Asia/Jakarta')->setTime(16, 0, 0);
+        $deadlineIso = $deadline->toIso8601String();
+        $deadlineLabel = $deadline->locale('id')->translatedFormat('d M Y, H:i') . ' WIB';
+
         $summary = [
-            'terkumpul' => Schema::hasTable('claim_files')
-                ? DB::table('claim_files')->whereIn('status', ['Terkumpul', 'Terverifikasi'])->count()
-                : 0,
-            'perlu_revisi' => Schema::hasTable('claim_files')
-                ? DB::table('claim_files')->where('status', 'Perlu Revisi')->count()
-                : 0,
-            'terverifikasi' => Schema::hasTable('claim_files')
-                ? DB::table('claim_files')->where('status', 'Terverifikasi')->count()
-                : 0,
+            'total_pasien' => 0,
+            'poli' => $sidebarCounts['poli'],
+            'ranap' => $sidebarCounts['ranap'],
+            'igd' => $sidebarCounts['igd'],
+            'terkumpul' => 0,
+            'belum_lengkap' => 0,
+            'belum_diserahkan' => 0,
         ];
 
-        return view('dashboards.casemix', [
+        $activities = [];
+        $feedbacks = [];
+
+        if (Schema::hasTable('claim_files')) {
+            $summary['total_pasien'] = DB::table('claim_files')->count();
+            $summary['terkumpul'] = DB::table('claim_files')
+                ->whereIn('status', ['Terkumpul', 'Terverifikasi'])
+                ->count();
+            $summary['belum_lengkap'] = DB::table('claim_files')
+                ->whereIn('status', ['Menunggu SEP', 'Belum Lengkap', 'Perlu Revisi'])
+                ->count();
+            $summary['belum_diserahkan'] = DB::table('claim_files')
+                ->where('status', 'Siap Kumpul')
+                ->count();
+
+            $hasUnits = Schema::hasTable('units');
+            $unitNameExpr = $hasUnits && Schema::hasColumn('units', 'unit_name')
+                ? 'u.unit_name'
+                : ($hasUnits && Schema::hasColumn('units', 'name') ? 'u.name' : DB::raw("'-'"));
+
+            $baseJoin = DB::table('claim_files as cf');
+            if ($hasUnits) {
+                $baseJoin->leftJoin('units as u', 'u.unit_id', '=', 'cf.unit_id');
+            }
+
+            
+    $routeUrl = Route::has('casemix.unit.index')
+    ? route('casemix.unit.index')
+    : (Route::has('super-admin.unit.index') ? route('super-admin.unit.index') : '#');
+
+            $activities = (clone $baseJoin)
+                ->select([
+                    'cf.claim_files_id',
+                    'cf.patient_name',
+                    'cf.no_rm',
+                    'cf.service_date',
+                    'cf.status',
+                    'cf.updated_at',
+                    DB::raw($unitNameExpr . ' as unit_name'),
+                ])
+                ->orderByDesc('cf.updated_at')
+                ->orderByDesc('cf.claim_files_id')
+                ->limit(5)
+                ->get()
+                ->map(function ($row) use ($routeUrl) {
+                    $unit = $row->unit_name ?? '-';
+                    $nama = $row->patient_name ?? '-';
+                    $rm = $row->no_rm ?? '-';
+                    $tanggal = $row->service_date ? substr((string) $row->service_date, 0, 10) : '-';
+                    $status = $row->status ?? 'Belum Lengkap';
+
+                    return [
+                        'title' => "{$unit} — {$nama} ({$status})",
+                        'time' => "RM {$rm} • {$tanggal}",
+                        'unit' => $unit,
+                        'nama' => $nama,
+                        'rm' => $rm,
+                        'tanggal' => $tanggal,
+                        'status' => $status,
+                        'url' => $routeUrl,
+                    ];
+                })
+                ->toArray();
+
+            $feedbacks = (clone $baseJoin)
+                ->whereIn('cf.status', ['Menunggu SEP', 'Belum Lengkap', 'Perlu Revisi'])
+                ->select([
+                    'cf.claim_files_id',
+                    'cf.patient_name',
+                    'cf.no_rm',
+                    'cf.service_date',
+                    'cf.status',
+                    'cf.general_note',
+                    DB::raw($unitNameExpr . ' as unit_name'),
+                ])
+                ->orderByDesc('cf.updated_at')
+                ->orderByDesc('cf.claim_files_id')
+                ->limit(10)
+                ->get()
+                ->map(function ($row) use ($routeUrl) {
+                    $status = $row->status ?? 'Perlu Revisi';
+                    $pesan = $row->general_note
+                        ?? ($status === 'Menunggu SEP'
+                            ? 'Nomor SEP belum diisi.'
+                            : 'Masih terdapat dokumen yang perlu dilengkapi.');
+
+                    return [
+                        'nama' => $row->patient_name ?? '-',
+                        'rm' => $row->no_rm ?? '-',
+                        'unit' => $row->unit_name ?? '-',
+                        'status' => $status,
+                        'tanggal' => $row->service_date ? substr((string) $row->service_date, 0, 10) : '-',
+                        'pesan' => $pesan,
+                        'url' => $routeUrl,
+                    ];
+                })
+                ->toArray();
+        }
+
+        // Samakan dengan view dashboard utama agar admin_casemix tidak butuh stats-casemix
+        return view('dashboards.super-admin', [
             'role' => 'admin_casemix',
-            'sidebarCounts' => $this->sidebarCounts(),
+            'sidebarCounts' => $sidebarCounts,
             'summary' => $summary,
-            'activities' => [],
-            'feedbacks' => [],
+            'activities' => $activities,
+            'feedbacks' => $feedbacks,
+            'deadlineAt' => $deadlineIso,
+            'deadlineLabel' => $deadlineLabel,
         ]);
     }
+
 
     public function unit(Request $request)
     {

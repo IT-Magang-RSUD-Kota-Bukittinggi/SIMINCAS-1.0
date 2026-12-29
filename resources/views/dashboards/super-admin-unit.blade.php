@@ -26,6 +26,37 @@
         $unitOptions = $unitOptions ?? collect();
         $claims = isset($claims) ? collect($claims) : collect();
 
+        $normalizeStatus = static function ($value): string {
+            $raw = $value instanceof \BackedEnum ? $value->value : (string) ($value ?? '');
+            $key = strtolower(str_replace([' ', '-'], '_', trim($raw)));
+
+            return match ($key) {
+                'waiting_sep', 'menunggu_sep' => 'menunggu_sep',
+                'incomplete', 'belum_lengkap' => 'belum_lengkap',
+                'submitted', 'collected', 'terkumpul' => 'terkumpul',
+                'revision_needed', 'perlu_revisi' => 'perlu_revisi',
+                'verified', 'terverifikasi' => 'terverifikasi',
+                default => $key !== '' ? $key : 'belum_lengkap',
+            };
+        };
+
+        $statusLabels = [
+            'menunggu_sep' => 'Menunggu SEP',
+            'belum_lengkap' => 'Belum Lengkap',
+            'terkumpul' => 'Terkumpul',
+            'perlu_revisi' => 'Perlu Revisi',
+            'terverifikasi' => 'Terverifikasi',
+        ];
+
+        $claimsByDate = $claims->groupBy(function ($item) {
+            $date = data_get($item, 'service_date');
+            if ($date instanceof \Carbon\CarbonInterface) {
+                return $date->format('Y-m-d');
+            }
+
+            return substr((string) $date, 0, 10);
+        });
+
         $countsByCategory = $countsByCategory ?? [
             'Semua' => 0,
             'Poli' => 0,
@@ -41,56 +72,37 @@
             default => 'Semua Unit',
         };
 
+        $userRoleRaw = auth()->user()?->role;
+        $userRoleVal = strtolower(trim((string) ($userRoleRaw instanceof \BackedEnum ? $userRoleRaw->value : $userRoleRaw)));
+        $isCasemixUser = in_array($userRoleVal, ['admin_casemix', 'casemix'], true)
+            || request()->is('casemix/*')
+            || request()->routeIs('casemix.*');
+        $tabPrefix = $isCasemixUser ? 'casemix' : 'super-admin';
+
         $tabs = [
             [
                 'key' => 'Semua',
                 'label' => 'Semua Unit',
-                'route' => 'super-admin.unit.index',
+                'suffix' => 'unit.index',
                 'count' => $countsByCategory['Semua'] ?? 0,
             ],
             [
                 'key' => 'Poli',
                 'label' => 'Poli',
-                'route' => 'super-admin.unit.poli',
+                'suffix' => 'unit.poli',
                 'count' => $countsByCategory['Poli'] ?? 0,
             ],
             [
                 'key' => 'IGD',
                 'label' => 'IGD',
-                'route' => 'super-admin.unit.igd',
+                'suffix' => 'unit.igd',
                 'count' => $countsByCategory['IGD'] ?? 0,
             ],
             [
                 'key' => 'Ranap',
                 'label' => 'Rawat Inap',
-                'route' => 'super-admin.unit.ranap',
+                'suffix' => 'unit.ranap',
                 'count' => $countsByCategory['Ranap'] ?? 0,
-            ],
-        ];
-
-        $statusBadgeMap = [
-            'verified' => [
-                'label' => 'Terverifikasi',
-                'class' => 'bg-emerald-100 text-emerald-800 ring-1 ring-emerald-300',
-            ],
-            'Terverifikasi' => [
-                'label' => 'Terverifikasi',
-                'class' => 'bg-emerald-100 text-emerald-800 ring-1 ring-emerald-300',
-            ],
-            'submitted' => ['label' => 'Terkumpul', 'class' => 'bg-sky-100 text-sky-800 ring-1 ring-sky-300'],
-            'Terkumpul' => ['label' => 'Terkumpul', 'class' => 'bg-sky-100 text-sky-800 ring-1 ring-sky-300'],
-            'revision_needed' => [
-                'label' => 'Perlu Revisi',
-                'class' => 'bg-rose-100 text-rose-800 ring-1 ring-rose-300',
-            ],
-            'Perlu Revisi' => ['label' => 'Perlu Revisi', 'class' => 'bg-rose-100 text-rose-800 ring-1 ring-rose-300'],
-            'Menunggu SEP' => [
-                'label' => 'Menunggu SEP',
-                'class' => 'bg-amber-100 text-amber-800 ring-1 ring-amber-300',
-            ],
-            'Belum Lengkap' => [
-                'label' => 'Belum Lengkap',
-                'class' => 'bg-amber-100 text-amber-800 ring-1 ring-amber-300',
             ],
         ];
     @endphp
@@ -115,7 +127,12 @@
                     @foreach ($tabs as $tab)
                         @php
                             $active = $categoryKey === $tab['key'];
-                            $href = \Illuminate\Support\Facades\Route::has($tab['route']) ? route($tab['route']) : '#';
+                            $primaryRoute = "{$tabPrefix}.{$tab['suffix']}";
+                            $fallbackRoute = "super-admin.{$tab['suffix']}";
+                            $routeName = \Illuminate\Support\Facades\Route::has($primaryRoute)
+                                ? $primaryRoute
+                                : (\Illuminate\Support\Facades\Route::has($fallbackRoute) ? $fallbackRoute : null);
+                            $href = $routeName ? route($routeName) : '#';
                         @endphp
                         <a href="{{ $href }}"
                             class="inline-flex items-center gap-2 px-4 py-2 rounded-full text-xs font-bold border transition
@@ -169,36 +186,66 @@
                 <div class="grid grid-cols-7 gap-1.5">
                     @forelse ($calendarDays as $day)
                         @php
-                            $isSelected = ($selectedDate ?? '') === ($day['date'] ?? '');
-                            $hasIssue = ($day['issue'] ?? 0) > 0;
-                            $hasTotal = ($day['total'] ?? 0) > 0;
+                            $dayDate = (string) ($day['date'] ?? '');
+                            $isSelected = ($selectedDate ?? '') === $dayDate && $dayDate !== '';
+                            $inMonth = (bool) ($day['in_month'] ?? false);
+
+                            $dayClaims = $dayDate !== '' ? $claimsByDate->get($dayDate, collect()) : collect();
+                            $fallbackTotal = $dayClaims->count();
+                            $fallbackIssue = $dayClaims->filter(function ($item) use ($normalizeStatus) {
+                                return $normalizeStatus(data_get($item, 'status')) !== 'terverifikasi';
+                            })->count();
+
+                            $total = max((int) ($day['total'] ?? 0), $fallbackTotal);
+                            $issueCount = (int) ($day['issue'] ?? 0);
+                            if ($issueCount === 0 && $fallbackIssue > 0) {
+                                $issueCount = $fallbackIssue;
+                            }
+
+                            $hasTotal = $total > 0;
+                            $hasIssue = $issueCount > 0;
+                            $allVerified = $hasTotal && !$hasIssue;
+
                             $dayHref = request()->fullUrlWithQuery([
                                 'month' => $monthParam,
-                                'date' => $isSelected ? null : $day['date'] ?? null,
+                                'date' => $isSelected ? null : ($dayDate !== '' ? $dayDate : null),
                             ]);
+
+                            if ($isSelected) {
+                                $boxClass = 'bg-simincas-forest text-white border-simincas-forest ring-2 ring-simincas-sprout';
+                                $boxStyle = '';
+                            } elseif (!$inMonth) {
+                                $boxClass = 'bg-slate-50/70 border-slate-100 text-slate-300';
+                                $boxStyle = '';
+                            } elseif ($hasIssue) {
+                                $boxClass = 'bg-rose-100 text-rose-950 border-rose-300 hover:bg-rose-200/80 hover:border-rose-400';
+                                $boxStyle = 'background-color:#ffe4e6;border-color:#fda4af;color:#881337;';
+                            } elseif ($allVerified) {
+                                $boxClass = 'bg-emerald-100 text-emerald-950 border-emerald-300 hover:bg-emerald-200/80 hover:border-emerald-400';
+                                $boxStyle = 'background-color:#d1fae5;border-color:#6ee7b7;color:#064e3b;';
+                            } else {
+                                $boxClass = 'bg-white text-slate-700 border-simincas-mist/80 hover:border-simincas-leaf';
+                                $boxStyle = '';
+                            }
                         @endphp
+
                         <a href="{{ $dayHref }}"
-                            class="min-h-[60px] rounded-xl p-1.5 border flex flex-col justify-between transition
-                {{ $isSelected
-                    ? 'bg-simincas-forest text-white border-simincas-forest ring-2 ring-simincas-sprout'
-                    : ($day['in_month'] ?? false
-                        ? 'bg-white border-simincas-mist/80 hover:border-simincas-leaf'
-                        : 'bg-slate-50/70 border-slate-100 text-slate-300') }}">
+                            data-issue="{{ $issueCount }}"
+                            @if ($boxStyle !== '') style="{{ $boxStyle }}" @endif
+                            class="min-h-[60px] rounded-xl p-1.5 border flex flex-col justify-between transition {{ $boxClass }}">
                             <div class="flex items-center justify-between text-xs font-bold">
                                 <span>{{ $day['day'] ?? '' }}</span>
-                                @if ($hasIssue)
-                                    <span
-                                        class="w-2 h-2 rounded-full {{ $isSelected ? 'bg-rose-300' : 'bg-rose-500' }}"></span>
-                                @elseif ($hasTotal)
-                                    <span
-                                        class="w-2 h-2 rounded-full {{ $isSelected ? 'bg-simincas-sprout' : 'bg-simincas-leaf' }}"></span>
+                                @if ($hasTotal)
+                                    <span class="text-[9px] uppercase tracking-wide opacity-80">
+                                        {{ $hasIssue ? 'Belum' : 'OK' }}
+                                    </span>
                                 @endif
                             </div>
 
                             @if ($hasTotal)
                                 <div
-                                    class="text-[10px] font-semibold leading-tight {{ $isSelected ? 'text-simincas-mist' : 'text-simincas-forest' }}">
-                                    {{ $day['total'] }} kunj.
+                                    class="text-[10px] font-semibold leading-tight {{ $isSelected ? 'text-simincas-mist' : ($hasIssue ? 'text-rose-900' : 'text-emerald-900') }}">
+                                    {{ $total }} kunj.
                                 </div>
                             @endif
                         </a>
@@ -212,9 +259,9 @@
                 <div
                     class="mt-4 pt-3 border-t border-simincas-mist/60 flex flex-wrap items-center gap-4 text-[11px] text-slate-500">
                     <span class="inline-flex items-center gap-1.5"><span
-                            class="w-2 h-2 rounded-full bg-simincas-leaf"></span> Ada kunjungan</span>
+                            class="w-2 h-2 rounded-full bg-emerald-500"></span> Semua terverifikasi</span>
                     <span class="inline-flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-rose-500"></span>
-                        Perlu tindak lanjut</span>
+                        Ada yang belum terverifikasi</span>
                     <span class="inline-flex items-center gap-1.5"><span
                             class="w-2 h-2 rounded-full bg-simincas-forest"></span> Tanggal dipilih</span>
                 </div>
@@ -224,7 +271,7 @@
                 <div class="flex items-center justify-between gap-2 mb-3">
                     <div>
                         <h3 class="text-sm font-bold text-simincas-forest">Daftar Kunjungan</h3>
-                        <p class="text-xs text-slate-500">{{ $selectedDate ?? '' ?: 'Semua tanggal' }}</p>
+                        <p class="text-xs text-slate-500">{{ ($selectedDate ?? '') !== '' ? $selectedDate : 'Semua tanggal' }}</p>
                     </div>
                     <span class="px-2.5 py-1 rounded-full text-xs font-bold bg-simincas-mist text-simincas-forest">
                         {{ $claims->count() }} kunjungan
@@ -234,18 +281,19 @@
                 <div class="space-y-2.5 max-h-[430px] overflow-y-auto pr-1">
                     @forelse ($claims as $claim)
                         @php
-                            $st = $claim->status ?? 'Belum Lengkap';
-                            $badgeMeta = $statusBadgeMap[$st] ?? [
-                                'label' => $st,
-                                'class' => 'bg-slate-100 text-slate-700 ring-1 ring-slate-300',
-                            ];
+                            $stKey = $normalizeStatus($claim->status ?? 'belum_lengkap');
+                            $isVerified = $stKey === 'terverifikasi';
+                            $badgeLabel = $statusLabels[$stKey] ?? (string) ($claim->status ?? '-');
+                            $badgeClass = $isVerified
+                                ? 'bg-emerald-100 text-emerald-800 ring-1 ring-emerald-300'
+                                : 'bg-rose-100 text-rose-800 ring-1 ring-rose-300';
                         @endphp
                         <div class="rounded-xl border border-simincas-mist/80 p-3 hover:bg-simincas-mist/20 transition">
                             <div class="flex items-start justify-between gap-2">
                                 <div class="font-bold text-xs text-slate-900">{{ $claim->patient_name ?? '-' }}</div>
                                 <span
-                                    class="px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 {{ $badgeMeta['class'] }}">
-                                    {{ $badgeMeta['label'] }}
+                                    class="px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 {{ $badgeClass }}">
+                                    {{ $badgeLabel }}
                                 </span>
                             </div>
                             <div class="text-[11px] text-slate-500 mt-1">
@@ -284,9 +332,14 @@
                 <input type="date" name="date" value="{{ $selectedDate ?? '' }}"
                     class="rounded-xl border border-simincas-mist bg-white px-3 py-2 text-xs">
                 <select name="status" class="rounded-xl border border-simincas-mist bg-white px-3 py-2 text-xs">
+                    @php
+                        $currentStatusFilter = $normalizeStatus($statusFilter ?? '');
+                    @endphp
                     <option value="">(Semua Status)</option>
-                    @foreach (['Menunggu SEP', 'Belum Lengkap', 'Perlu Revisi', 'Terkumpul', 'Terverifikasi', 'revision_needed', 'submitted', 'verified'] as $stOpt)
-                        <option value="{{ $stOpt }}" @selected(($statusFilter ?? '') === $stOpt)>{{ $stOpt }}</option>
+                    @foreach ($statusLabels as $stValue => $stText)
+                        <option value="{{ $stValue }}" @selected(($statusFilter ?? '') === $stValue || $currentStatusFilter === $stValue && ($statusFilter ?? '') !== '')>
+                            {{ $stText }}
+                        </option>
                     @endforeach
                 </select>
                 <select name="unit_id" class="rounded-xl border border-simincas-mist bg-white px-3 py-2 text-xs">
@@ -322,11 +375,12 @@
                             @php
                                 $done = (int) ($claim->checklist_done ?? 0);
                                 $totalChk = (int) ($claim->checklist_total ?? 0);
-                                $st = $claim->status ?? 'Belum Lengkap';
-                                $badgeMeta = $statusBadgeMap[$st] ?? [
-                                    'label' => $st,
-                                    'class' => 'bg-slate-100 text-slate-700 ring-1 ring-slate-300',
-                                ];
+                                $stKey = $normalizeStatus($claim->status ?? 'belum_lengkap');
+                                $isVerified = $stKey === 'terverifikasi';
+                                $badgeLabel = $statusLabels[$stKey] ?? (string) ($claim->status ?? '-');
+                                $badgeClass = $isVerified
+                                    ? 'bg-emerald-100 text-emerald-800 ring-1 ring-emerald-300'
+                                    : 'bg-rose-100 text-rose-800 ring-1 ring-rose-300';
 
                                 $payload = [
                                     'claim_files_id' => $claim->claim_files_id ?? null,
@@ -335,7 +389,7 @@
                                     'no_sep' => $claim->no_sep ?? '',
                                     'unit_name' => $claim->unit_name ?? $categoryLabel,
                                     'service_date' => $claim->service_date ?? '-',
-                                    'status' => $st,
+                                    'status' => $stKey,
                                     'general_note' => $claim->general_note ?? '',
                                     'checklist_done' => $done,
                                     'checklist_total' => $totalChk,
@@ -349,6 +403,11 @@
                                         ['name' => 'Hasil Penunjang', 'checked' => false, 'note' => ''],
                                     ],
                                 ];
+
+                                $payloadJson = json_encode(
+                                    $payload,
+                                    JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP,
+                                );
                             @endphp
                             <tr class="hover:bg-simincas-mist/20">
                                 <td class="py-3 px-4 text-xs font-semibold">{{ $claim->unit_name ?? $categoryLabel }}</td>
@@ -361,20 +420,11 @@
                                 <td class="py-3 px-4 text-xs font-mono">{{ $done }}/{{ $totalChk }} item</td>
                                 <td class="py-3 px-4">
                                     <span
-                                        class="inline-flex px-2.5 py-1 rounded-full text-xs font-bold {{ $badgeMeta['class'] }}">
-                                        {{ $badgeMeta['label'] }}
+                                        class="inline-flex px-2.5 py-1 rounded-full text-xs font-bold {{ $badgeClass }}">
+                                        {{ $badgeLabel }}
                                     </span>
                                 </td>
                                 <td class="py-3 px-4 text-right">
-                                    @php
-                                        $normalizedStatus = strtolower(trim((string) $st));
-                                        $isVerified = in_array($normalizedStatus, ['verified', 'terverifikasi'], true);
-                                        $payloadJson = json_encode(
-                                            $payload,
-                                            JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP,
-                                        );
-                                    @endphp
-
                                     @unless ($isVerified)
                                         <button type="button"
                                             onclick="window.dispatchEvent(new CustomEvent('open-pemeriksaan-modal', { detail: {{ $payloadJson }} }))"
@@ -389,7 +439,6 @@
                                         </button>
                                     @endunless
                                 </td>
-
                             </tr>
                         @empty
                             <tr>
@@ -405,6 +454,5 @@
         {{-- File Modal Terpisah --}}
         @include('dashboards.partials.modal-pemeriksaan-berkas')
         @include('dashboards.partials.modal-rincian-berkas')
-
     </div>
 @endsection

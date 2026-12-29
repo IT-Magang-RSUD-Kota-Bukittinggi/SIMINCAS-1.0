@@ -25,6 +25,10 @@ Route::middleware(['auth', 'role:super_admin'])
         Route::get('/dashboard', [DashboardController::class, 'superAdmin'])
             ->name('dashboard');
 
+        Route::get('/akun', [DashboardController::class, 'akun'])->name('akun.index');
+        Route::get('/laporan', [DashboardController::class, 'laporan'])->name('laporan.index');
+        Route::get('/berkas', [DashboardController::class, 'berkas'])->name('berkas.index');
+
         Route::prefix('unit')->name('unit.')->group(function () {
             Route::get('/', [DashboardController::class, 'unitCategory'])
                 ->defaults('category', 'Semua')
@@ -39,21 +43,35 @@ Route::middleware(['auth', 'role:super_admin'])
                 ->defaults('category', 'IGD')
                 ->name('igd');
         });
-
-        Route::get('/laporan', [DashboardController::class, 'laporan'])->name('laporan.index');
-        Route::get('/berkas', [DashboardController::class, 'berkas'])->name('berkas.index');
-        Route::get('/akun', [DashboardController::class, 'akun'])->name('akun.index');
     });
 
-Route::middleware(['auth', 'role:admin_casemix,super_admin'])
+Route::middleware(['auth', 'role:admin_casemix'])
     ->prefix('casemix')
     ->name('casemix.')
     ->group(function () {
         Route::get('/dashboard', [DashboardController::class, 'casemix'])
             ->name('dashboard');
+
+        Route::get('/laporan', [DashboardController::class, 'laporan'])->name('laporan.index');
+        Route::get('/berkas', [DashboardController::class, 'berkas'])->name('berkas.index');
+
+        Route::prefix('unit')->name('unit.')->group(function () {
+            Route::get('/', [DashboardController::class, 'unitCategory'])
+                ->defaults('category', 'Semua')
+                ->name('index');
+            Route::get('/poli', [DashboardController::class, 'unitCategory'])
+                ->defaults('category', 'Poli')
+                ->name('poli');
+            Route::get('/ranap', [DashboardController::class, 'unitCategory'])
+                ->defaults('category', 'Ranap')
+                ->name('ranap');
+            Route::get('/igd', [DashboardController::class, 'unitCategory'])
+                ->defaults('category', 'IGD')
+                ->name('igd');
+        });
     });
 
-Route::middleware(['auth', 'role:admin_unit,super_admin'])
+Route::middleware(['auth', 'role:admin_unit'])
     ->prefix('unit')
     ->name('unit.')
     ->group(function () {

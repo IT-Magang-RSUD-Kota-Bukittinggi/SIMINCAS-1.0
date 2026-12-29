@@ -1,56 +1,96 @@
 @php
     $user = auth()->user();
+    $roleRaw = $user?->role_name ?? $user?->role;
+    $roleVal = strtolower(trim((string) ($roleRaw instanceof \BackedEnum ? $roleRaw->value : $roleRaw)));
 
-    $unitOpen =
-        request()->routeIs('super-admin.unit.*') ||
-        request()->routeIs('casemix.unit.*') ||
-        request()->routeIs('unit.*');
+    if ($roleVal === '') {
+        if (request()->routeIs('casemix.*')) {
+            $roleVal = 'admin_casemix';
+        } elseif (request()->routeIs('unit.*')) {
+            $roleVal = 'admin_unit';
+        }
+    }
+
+    $isSuperAdmin = $roleVal === 'super_admin';
+    $isCasemix = in_array($roleVal, ['admin_casemix', 'casemix'], true);
+    $isAdminUnit = $roleVal === 'admin_unit';
+
+    $prefix = $isCasemix ? 'casemix' : ($isAdminUnit ? 'unit' : 'super-admin');
+
+    $resolveRoute = static function (string $suffix) use ($prefix, $isCasemix, $isAdminUnit): string {
+        $primary = "{$prefix}.{$suffix}";
+        if (\Illuminate\Support\Facades\Route::has($primary)) {
+            return $primary;
+        }
+
+        if ($isCasemix || $isAdminUnit) {
+            return '';
+        }
+
+        $fallback = "super-admin.{$suffix}";
+        return \Illuminate\Support\Facades\Route::has($fallback) ? $fallback : '';
+    };
+
+    $unitOpen = request()->routeIs([
+        'super-admin.unit.*',
+        'casemix.unit.*',
+        'unit.*',
+    ]);
+
+    $poliCount = (int) ($sidebarCounts['poli'] ?? ($countsByCategory['Poli'] ?? 0));
+    $ranapCount = (int) ($sidebarCounts['ranap'] ?? ($countsByCategory['Ranap'] ?? 0));
+    $igdCount = (int) ($sidebarCounts['igd'] ?? ($countsByCategory['IGD'] ?? 0));
+    $unitIssueDot = (int) ($sidebarCounts['unit_issue'] ?? 0) > 0;
 
     $unitSubmenus = [
         [
             'label' => 'Poli Rawat Jalan',
-            'route' => 'super-admin.unit.poli',
-            'pattern' => 'super-admin.unit.poli',
+            'route' => $resolveRoute('unit.poli'),
+            'patterns' => ['super-admin.unit.poli', 'casemix.unit.poli', 'unit.poli'],
             'dot' => 'bg-simincas-sprout',
-            'badge' => $sidebarCounts['poli'] ?? 0,
+            'badge' => $poliCount,
         ],
         [
             'label' => 'Ranap',
-            'route' => 'super-admin.unit.ranap',
-            'pattern' => 'super-admin.unit.ranap',
+            'route' => $resolveRoute('unit.ranap'),
+            'patterns' => ['super-admin.unit.ranap', 'casemix.unit.ranap', 'unit.ranap'],
             'dot' => 'bg-simincas-leaf',
-            'badge' => $sidebarCounts['ranap'] ?? 0,
+            'badge' => $ranapCount,
         ],
         [
             'label' => 'IGD',
-            'route' => 'super-admin.unit.igd',
-            'pattern' => 'super-admin.unit.igd',
+            'route' => $resolveRoute('unit.igd'),
+            'patterns' => ['super-admin.unit.igd', 'casemix.unit.igd', 'unit.igd'],
             'dot' => 'bg-rose-400',
-            'badge' => $sidebarCounts['igd'] ?? 0,
+            'badge' => $igdCount,
         ],
     ];
 
     $otherMenus = [
         [
             'label' => 'Laporan',
-            'route' => 'super-admin.laporan.index',
-            'pattern' => 'super-admin.laporan.*',
+            'route' => $resolveRoute('laporan.index'),
+            'patterns' => ['super-admin.laporan.*', 'casemix.laporan.*'],
         ],
         [
             'label' => 'Kelola Data Berkas',
-            'route' => 'super-admin.berkas.index',
-            'pattern' => 'super-admin.berkas.*',
-        ],
-        [
-            'label' => 'Kelola Akun',
-            'route' => 'super-admin.akun.index',
-            'pattern' => 'super-admin.akun.*',
+            'route' => $resolveRoute('berkas.index'),
+            'patterns' => ['super-admin.berkas.*', 'casemix.berkas.*'],
         ],
     ];
 
-    $dashHas = \Illuminate\Support\Facades\Route::has('super-admin.dashboard');
-    $dashHref = $dashHas ? route('super-admin.dashboard') : '#';
-    $dashActive = $dashHas && request()->routeIs('super-admin.dashboard');
+    if ($isSuperAdmin) {
+        $otherMenus[] = [
+            'label' => 'Kelola Akun',
+            'route' => $resolveRoute('akun.index'),
+            'patterns' => ['super-admin.akun.*'],
+        ];
+    }
+
+    $dashRouteName = $resolveRoute('dashboard');
+    $dashHas = $dashRouteName !== '' && \Illuminate\Support\Facades\Route::has($dashRouteName);
+    $dashHref = $dashHas ? route($dashRouteName) : '#';
+    $dashActive = $dashHas && request()->routeIs([$dashRouteName, 'super-admin.dashboard', 'casemix.dashboard', 'unit.dashboard']);
     $dashClass = $dashActive
         ? 'bg-simincas-mist text-simincas-forest font-semibold shadow-sm'
         : 'text-white/90 hover:bg-simincas-leaf/35 hover:text-white';
@@ -59,11 +99,10 @@
         ? 'bg-simincas-leaf/35 text-white'
         : 'text-white/90 hover:bg-simincas-leaf/35 hover:text-white';
 
-    $unitIssueDot = ($sidebarCounts['unit_issue'] ?? 0) > 0;
-    $profileActive = request()->routeIs('profile.*');
-    $profileClass = $profileActive
-        ? 'bg-simincas-mist text-simincas-forest font-semibold shadow-sm'
-        : 'text-white/90 hover:bg-simincas-leaf/35 hover:text-white';
+    $menuSectionLabel = $isCasemix ? 'Menu Admin Casemix' : ($isAdminUnit ? 'Menu Admin Unit' : 'Menu Super Admin');
+    $roleLabel = $isCasemix ? 'Admin Casemix' : ($isAdminUnit ? 'Admin Unit' : 'Super Admin');
+    $displayName = $user?->full_name ?? $user?->name ?? $roleLabel;
+    $initials = strtoupper(mb_substr($displayName, 0, 2));
 @endphp
 
 <aside x-data="{ unitOpen: {{ $unitOpen ? 'true' : 'false' }} }"
@@ -95,7 +134,7 @@
     <nav class="flex-1 px-3 py-4 space-y-5 overflow-y-auto">
         <div>
             <div class="px-3 mb-2 text-[10px] font-semibold uppercase tracking-wider text-simincas-mist/75">
-                Menu Super Admin
+                {{ $menuSectionLabel }}
             </div>
 
             <div class="space-y-1">
@@ -142,9 +181,9 @@
                     <div x-show="unitOpen" x-cloak class="mt-1 pl-4 pr-1 space-y-1">
                         @foreach ($unitSubmenus as $sub)
                             @php
-                                $subHas = \Illuminate\Support\Facades\Route::has($sub['route']);
+                                $subHas = $sub['route'] !== '' && \Illuminate\Support\Facades\Route::has($sub['route']);
                                 $subHref = $subHas ? route($sub['route']) : '#';
-                                $subActive = $subHas && request()->routeIs($sub['pattern']);
+                                $subActive = $subHas && request()->routeIs($sub['patterns']);
                                 $subClass = $subActive
                                     ? 'bg-simincas-sprout text-simincas-forest font-bold'
                                     : ($subHas
@@ -165,12 +204,12 @@
                     </div>
                 </div>
 
-                {{-- 3. Laporan, 4. Kelola Data Berkas, 5. Kelola Akun --}}
+                {{-- 3. Laporan, 4. Kelola Data Berkas, 5. Kelola Akun (hanya super_admin) --}}
                 @foreach ($otherMenus as $menu)
                     @php
-                        $hasRoute = \Illuminate\Support\Facades\Route::has($menu['route']);
+                        $hasRoute = $menu['route'] !== '' && \Illuminate\Support\Facades\Route::has($menu['route']);
                         $href = $hasRoute ? route($menu['route']) : '#';
-                        $isActive = $hasRoute && request()->routeIs($menu['pattern']);
+                        $isActive = $hasRoute && request()->routeIs($menu['patterns']);
                         $menuClass = $isActive
                             ? 'bg-simincas-mist text-simincas-forest font-semibold shadow-sm'
                             : ($hasRoute
@@ -200,11 +239,11 @@
         <div class="flex items-center gap-3">
             <div
                 class="w-9 h-9 rounded-full bg-simincas-leaf text-white font-bold text-xs flex items-center justify-center shrink-0 border border-simincas-sprout/60">
-                {{ strtoupper(mb_substr($user->name ?? 'SA', 0, 2)) }}
+                {{ $initials }}
             </div>
             <div class="min-w-0">
-                <div class="text-xs font-semibold text-white truncate">{{ $user->name ?? 'Super Admin' }}</div>
-                <div class="text-[11px] text-simincas-mist truncate">Super Admin</div>
+                <div class="text-xs font-semibold text-white truncate">{{ $displayName }}</div>
+                <div class="text-[11px] text-simincas-mist truncate">{{ $roleLabel }}</div>
             </div>
         </div>
     </div>
