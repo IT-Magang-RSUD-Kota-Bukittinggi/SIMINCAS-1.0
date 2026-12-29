@@ -5,15 +5,36 @@ namespace Database\Seeders;
 use App\Models\Unit;
 use App\Models\User;
 use Illuminate\Database\Seeder;
+use Illuminate\Support\Str;
 
 class UserSeeder extends Seeder
 {
     public function run(): void
     {
-        $poliId = Unit::where('unit_code', 'UNIT-RAJ-01')->value('unit_id');
-        $ranapId = Unit::where('unit_code', 'UNIT-RAN-01')->value('unit_id');
-        $igdId = Unit::where('unit_code', 'UNIT-IGD-01')->value('unit_id');
-        $casemixId = Unit::where('unit_code', 'UNIT-CSX-01')->value('unit_id');
+        $units = Unit::query()->pluck('unit_id', 'unit_code');
+
+        $unitCodes = [
+            'UNIT-RAN-02',
+            'UNIT-RAN-03',
+            'UNIT-RAN-04',
+            'UNIT-RAN-05',
+            'UNIT-NICU',
+            'UNIT-ICU',
+            'UNIT-VK',
+            'UNIT-OK',
+            'POLI-ANAK',
+            'POLI-OBGYN',
+            'POLI-INTERNE',
+            'POLI-THT',
+            'POLI-BEDAH',
+            'POLI-PARU',
+            'POLI-JIWA',
+            'POLI-JANTUNG',
+            'POLI-SARAF',
+            'POLI-MATA',
+            'IGD',
+            'CSX',
+        ];
 
         $users = [
             [
@@ -24,39 +45,21 @@ class UserSeeder extends Seeder
                 'full_name' => 'Administrator IT / SIMRS',
                 'is_active' => true,
             ],
-            [
-                'username' => 'casemix',
-                'unit_id' => $casemixId,
-                'role_name' => User::ROLE_ADMIN_CASEMIX,
-                'password_hash' => 'Password123!',
-                'full_name' => 'Admin Casemix RSUD',
-                'is_active' => true,
-            ],
-            [
-                'username' => 'admin_poli',
-                'unit_id' => $poliId,
-                'role_name' => User::ROLE_ADMIN_UNIT,
-                'password_hash' => 'Password123!',
-                'full_name' => 'Admin Poli Rawat Jalan',
-                'is_active' => true,
-            ],
-            [
-                'username' => 'admin_ranap',
-                'unit_id' => $ranapId,
-                'role_name' => User::ROLE_ADMIN_UNIT,
-                'password_hash' => 'Password123!',
-                'full_name' => 'Admin Rawat Inap',
-                'is_active' => true,
-            ],
-            [
-                'username' => 'admin_igd',
-                'unit_id' => $igdId,
-                'role_name' => User::ROLE_ADMIN_UNIT,
-                'password_hash' => 'Password123!',
-                'full_name' => 'Admin IGD',
-                'is_active' => true,
-            ],
         ];
+
+        foreach ($unitCodes as $unitCode) {
+            $slug = Str::of($unitCode)->lower()->replace('-', '_')->toString();
+            $isCasemix = $unitCode === 'CSX';
+
+            $users[] = [
+                'username' => $isCasemix ? 'casemix' : "admin_{$slug}",
+                'unit_id' => $units[$unitCode] ?? null,
+                'role_name' => $isCasemix ? User::ROLE_ADMIN_CASEMIX : User::ROLE_ADMIN_UNIT,
+                'password_hash' => 'Password123!',
+                'full_name' => $isCasemix ? 'Admin Casemix / JKN' : "Admin {$unitCode}",
+                'is_active' => true,
+            ];
+        }
 
         foreach ($users as $user) {
             User::updateOrCreate(
