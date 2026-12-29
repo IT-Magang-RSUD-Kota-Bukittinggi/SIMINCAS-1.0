@@ -1,7 +1,7 @@
 <?php
 
+use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\ProfileController;
-use App\Models\User;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', function () {
@@ -22,15 +22,34 @@ Route::middleware(['auth', 'role:super_admin'])
     ->prefix('super-admin')
     ->name('super-admin.')
     ->group(function () {
-        Route::get('/dashboard', fn () => view('dashboards.super-admin'))
+        Route::get('/dashboard', [DashboardController::class, 'superAdmin'])
             ->name('dashboard');
+
+        Route::prefix('unit')->name('unit.')->group(function () {
+            Route::get('/', [DashboardController::class, 'unitCategory'])
+                ->defaults('category', 'Semua')
+                ->name('index');
+            Route::get('/poli', [DashboardController::class, 'unitCategory'])
+                ->defaults('category', 'Poli')
+                ->name('poli');
+            Route::get('/ranap', [DashboardController::class, 'unitCategory'])
+                ->defaults('category', 'Ranap')
+                ->name('ranap');
+            Route::get('/igd', [DashboardController::class, 'unitCategory'])
+                ->defaults('category', 'IGD')
+                ->name('igd');
+        });
+
+        Route::get('/laporan', [DashboardController::class, 'laporan'])->name('laporan.index');
+        Route::get('/berkas', [DashboardController::class, 'berkas'])->name('berkas.index');
+        Route::get('/akun', [DashboardController::class, 'akun'])->name('akun.index');
     });
 
 Route::middleware(['auth', 'role:admin_casemix,super_admin'])
     ->prefix('casemix')
     ->name('casemix.')
     ->group(function () {
-        Route::get('/dashboard', fn () => view('dashboards.casemix'))
+        Route::get('/dashboard', [DashboardController::class, 'casemix'])
             ->name('dashboard');
     });
 
@@ -38,7 +57,7 @@ Route::middleware(['auth', 'role:admin_unit,super_admin'])
     ->prefix('unit')
     ->name('unit.')
     ->group(function () {
-        Route::get('/dashboard', fn () => view('dashboards.unit'))
+        Route::get('/dashboard', [DashboardController::class, 'unit'])
             ->name('dashboard');
     });
 
