@@ -17,7 +17,13 @@ return new class extends Migration
             $table->string('no_sep', 50)->nullable();
             $table->string('guarantor_name', 50)->nullable();
             $table->date('service_date');
-            $table->string('status', 30);
+            $table->enum('status', [
+                'menunggu_sep',
+                'belum_lengkap',
+                'terkumpul',
+                'perlu_revisi',
+                'terverifikasi',
+            ])->default('menunggu_sep');
             $table->text('general_note')->nullable();
             $table->foreignId('submitted_by')->nullable()->constrained('users', 'user_id')->restrictOnDelete();
             $table->timestamp('submitted_at')->nullable();
