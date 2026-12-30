@@ -7,7 +7,14 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\View\View;
 use App\Support\ClaimStatus;
+use App\Models\Unit;
+use App\Models\User;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Validation\Rule;
+
 
 class DashboardController extends Controller
 {
@@ -537,18 +544,170 @@ class DashboardController extends Controller
         ]);
     }
 
-    public function akun()
+    public function akun(Request $request): View
     {
         $sidebarCounts = $this->sidebarCounts();
-        $users = Schema::hasTable('users')
-            ? DB::table('users')->orderByDesc('user_id')->limit(50)->get()
-            : collect();
+
+        $unitTypeFilter = trim((string) $request->query('unit_type', ''));
+        $search = trim((string) $request->query('q', ''));
+
+        $allUsersForTypes = User::query()
+            ->with('unit')
+            ->get();
+
+        $unitTypes = $allUsersForTypes
+            ->map(function ($u) {
+                $t = trim((string) ($u->unit?->unit_type ?? ''));
+                return $t !== '' ? $t : '__no_unit__';
+            })
+            ->unique()
+            ->sort()
+            ->values();
+
+        $users = User::query()
+            ->with('unit')
+            ->when($unitTypeFilter !== '', function ($q) use ($unitTypeFilter) {
+                if ($unitTypeFilter === '__no_unit__') {
+                    $q->where(function ($sub) {
+                        $sub->whereNull('unit_id')
+                            ->orWhereHas('unit', fn ($u) => $u->whereNull('unit_type')->orWhere('unit_type', ''));
+                    });
+                } else {
+                    $q->whereHas('unit', fn ($u) => $u->where('unit_type', $unitTypeFilter));
+                }
+            })
+            ->when($search !== '', function ($q) use ($search) {
+                $q->where(function ($sub) use ($search) {
+                    $sub->where('full_name', 'like', "%{$search}%")
+                        ->orWhere('username', 'like', "%{$search}%");
+                });
+            })
+            ->orderByDesc('user_id')
+            ->get();
+
+        $units = Unit::query()
+            ->orderBy('unit_type')
+            ->orderBy('unit_name')
+            ->get();
 
         return view('dashboards.super-admin-akun', [
             'role' => 'super_admin',
             'sidebarCounts' => $sidebarCounts,
             'users' => $users,
+            'units' => $units,
+            'unitTypes' => $unitTypes,
+            'unitTypeFilter' => $unitTypeFilter,
+            'search' => $search,
         ]);
+    }
+
+    public function akunStore(Request $request): RedirectResponse
+    {
+        $validated = $request->validate([
+            'full_name' => ['required', 'string', 'max:150'],
+            'username' => ['required', 'string', 'max:100', 'alpha_dash', 'unique:users,username'],
+            'password' => ['required', 'string', 'min:6'],
+            'role_name' => ['required', Rule::in(User::ROLES)],
+            'unit_id' => ['nullable', 'integer', 'exists:units,unit_id'],
+            'is_active' => ['nullable', 'boolean'],
+        ]);
+
+        if ($validated['role_name'] === User::ROLE_ADMIN_UNIT && empty($validated['unit_id'])) {
+            return back()
+                ->withInput()
+                ->withErrors(['unit_id' => 'Admin Unit wajib memilih unit.']);
+        }
+
+        User::create([
+            'full_name' => $validated['full_name'],
+            'username' => $validated['username'],
+            'password_hash' => Hash::make($validated['password']),
+            'role_name' => $validated['role_name'],
+            'unit_id' => $validated['role_name'] === User::ROLE_ADMIN_UNIT ? $validated['unit_id'] : null,
+            'is_active' => $request->boolean('is_active', true),
+        ]);
+
+        return back()->with('status', 'Akun berhasil ditambahkan.');
+    }
+
+    public function akunUpdate(Request $request, User $user): RedirectResponse
+    {
+        $isSelf = (int) auth()->id() === (int) $user->user_id;
+        $editableRoles = [User::ROLE_ADMIN_CASEMIX, User::ROLE_ADMIN_UNIT];
+
+        $validated = $request->validate([
+            'full_name' => ['required', 'string', 'max:150'],
+            'username' => [
+                'required',
+                'string',
+                'max:100',
+                'alpha_dash',
+                Rule::unique('users', 'username')->ignore($user->user_id, 'user_id'),
+            ],
+            'password' => ['nullable', 'string', 'min:6'],
+            'role_name' => [
+                $isSelf ? 'nullable' : 'required',
+                Rule::in($editableRoles),
+            ],
+            'unit_id' => ['nullable', 'integer', 'exists:units,unit_id'],
+            'is_active' => ['nullable', 'boolean'],
+        ]);
+
+        // Super admin sendiri tidak dapat mengubah rolenya
+        $finalRoleName = $isSelf ? $user->role_name : $validated['role_name'];
+
+        if ($finalRoleName === User::ROLE_ADMIN_UNIT && empty($validated['unit_id'])) {
+            return back()
+                ->withInput()
+                ->withErrors(['unit_id' => 'Admin Unit wajib memilih unit.']);
+        }
+
+        $data = [
+            'full_name' => $validated['full_name'],
+            'username' => $validated['username'],
+            'role_name' => $finalRoleName,
+            'unit_id' => $finalRoleName === User::ROLE_ADMIN_UNIT ? $validated['unit_id'] : null,
+            'is_active' => $isSelf ? true : $request->boolean('is_active', false),
+        ];
+
+        if (! empty($validated['password'])) {
+            $data['password_hash'] = Hash::make($validated['password']);
+        }
+
+        $user->update($data);
+
+        return back()->with('status', 'Akun berhasil diperbarui.');
+    }
+
+    public function akunToggle(User $user): RedirectResponse
+    {
+        if ((int) auth()->id() === (int) $user->user_id) {
+            return back()->withErrors(['account' => 'Anda tidak dapat menonaktifkan akun Anda sendiri.']);
+        }
+
+        $user->update([
+            'is_active' => ! $user->is_active,
+        ]);
+
+        return back()->with('status', $user->is_active ? 'Akun berhasil diaktifkan.' : 'Akun berhasil dinonaktifkan.');
+    }
+
+    public function akunDestroy(User $user): RedirectResponse
+    {
+        if ((int) auth()->id() === (int) $user->user_id) {
+            return back()->withErrors(['account' => 'Anda tidak dapat menghapus akun Anda sendiri.']);
+        }
+
+        if ($user->role_name === User::ROLE_SUPER_ADMIN) {
+            $superAdminCount = User::where('role_name', User::ROLE_SUPER_ADMIN)->count();
+            if ($superAdminCount <= 1) {
+                return back()->withErrors(['account' => 'Minimal harus tersisa satu akun Super Admin.']);
+            }
+        }
+
+        $user->delete();
+
+        return back()->with('status', 'Akun berhasil dihapus.');
     }
 
     public function casemix()
