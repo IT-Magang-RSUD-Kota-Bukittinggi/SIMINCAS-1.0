@@ -91,6 +91,7 @@ Route::middleware(['auth', 'role:admin_unit'])
             Route::patch('/{claimFile}/checklist', [UnitBerkasController::class, 'updateChecklistItem'])->name('checklist');
             Route::post('/{claimFile}/check-all', [UnitBerkasController::class, 'checkAll'])->name('check-all');
             Route::post('/{claimFile}/documents', [UnitBerkasController::class, 'addDocuments'])->name('documents');
+            Route::delete('/{claimFile}/documents/{checklistItem}', [UnitBerkasController::class, 'removeDocument'])->name('documents.destroy');
             Route::post('/{claimFile}/submit', [UnitBerkasController::class, 'submit'])->name('submit');
         });
     });

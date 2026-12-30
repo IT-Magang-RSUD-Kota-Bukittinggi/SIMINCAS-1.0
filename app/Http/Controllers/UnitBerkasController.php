@@ -253,6 +253,49 @@ class UnitBerkasController extends Controller
         ]);
     }
 
+    public function removeDocument(Request $request, ClaimFile $claimFile, ClaimFileChecklist $checklistItem): JsonResponse
+    {
+        $this->authorizeClaim($request, $claimFile);
+
+        abort_if(
+            (int) $checklistItem->claim_files_id !== (int) $claimFile->claim_files_id,
+            404,
+            'Item checklist tidak ditemukan pada berkas ini.'
+        );
+
+        if (in_array($claimFile->status, ['terkumpul', 'terverifikasi'], true)) {
+            return response()->json([
+                'message' => 'Berkas sudah dikumpulkan atau diverifikasi, dokumen tidak dapat dihapus.',
+            ], 422);
+        }
+
+        $mandatoryDocs = $this->mandatoryDocsForClaim($claimFile);
+        $isMandatory = $checklistItem->checklist_id !== null
+            && $mandatoryDocs->contains('checklist_id', $checklistItem->checklist_id);
+
+        if ($isMandatory) {
+            return response()->json([
+                'message' => 'Dokumen wajib tidak dapat dihapus.',
+            ], 422);
+        }
+
+        $docName = $checklistItem->document_name;
+
+        DB::transaction(function () use ($claimFile, $checklistItem) {
+            $checklistItem->delete();
+            $claimFile->unsetRelation('checklists');
+            $this->recalculateStatus($claimFile);
+            $claimFile->save();
+        });
+
+        $claimFile->load(['unit', 'checklists', 'feedbacks' => fn($q) => $q->latest('created_at')]);
+
+        return response()->json([
+            'message' => "Dokumen tambahan \"{$docName}\" berhasil dihapus.",
+            'claim' => $this->transformClaim($claimFile, $mandatoryDocs),
+        ]);
+    }
+
     public function submit(Request $request, ClaimFile $claimFile): JsonResponse
     {
         $this->authorizeClaim($request, $claimFile);
@@ -269,32 +312,94 @@ class UnitBerkasController extends Controller
             ], 422);
         }
 
+        $validated = $request->validate([
+            'reasons' => ['nullable', 'array'],
+            'reasons.*.checklist_item_id' => ['nullable', 'integer'],
+            'reasons.*.checklist_id' => ['nullable', 'integer'],
+            'reasons.*.document_name' => ['required_with:reasons', 'string', 'max:150'],
+            'reasons.*.missing_reason' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $user = $request->user();
+        $incomingReasons = $validated['reasons'] ?? [];
+
+        // Sinkronkan alasan/komentar terbaru jika user langsung menekan Kumpulkan sebelum debounce selesai
+        if (! empty($incomingReasons)) {
+            DB::transaction(function () use ($claimFile, $incomingReasons, $user) {
+                foreach ($incomingReasons as $row) {
+                    $item = null;
+                    if (! empty($row['checklist_item_id'])) {
+                        $item = ClaimFileChecklist::query()
+                            ->where('claim_files_id', $claimFile->claim_files_id)
+                            ->where('checklist_item_id', (int) $row['checklist_item_id'])
+                            ->first();
+                    }
+                    if (! $item && ! empty($row['checklist_id'])) {
+                        $item = ClaimFileChecklist::query()
+                            ->where('claim_files_id', $claimFile->claim_files_id)
+                            ->where('checklist_id', (int) $row['checklist_id'])
+                            ->first();
+                    }
+                    if (! $item) {
+                        $item = new ClaimFileChecklist([
+                            'claim_files_id' => $claimFile->claim_files_id,
+                            'checklist_id' => $row['checklist_id'] ?? null,
+                            'document_name' => $row['document_name'],
+                            'is_custom' => empty($row['checklist_id']),
+                            'is_checked' => false,
+                        ]);
+                    }
+                    if (! $item->is_checked) {
+                        $reasonText = trim((string) ($row['missing_reason'] ?? ''));
+                        $item->missing_reason = $reasonText !== '' ? $reasonText : null;
+                        $item->updated_by = $user->user_id;
+                        $item->save();
+                    }
+                }
+            });
+        }
+
+        $claimFile->unsetRelation('checklists');
         $claimFile->load(['unit', 'checklists']);
         $mandatoryDocs = $this->mandatoryDocsForClaim($claimFile);
         $transformed = $this->transformClaim($claimFile, $mandatoryDocs);
 
-        $uncheckedCount = collect($transformed['docs'])->where('is_checked', false)->count();
-        if ($uncheckedCount > 0) {
+        $uncheckedDocs = collect($transformed['docs'])->where('is_checked', false);
+        $missingWithoutReason = $uncheckedDocs->filter(
+            fn(array $doc) => trim((string) ($doc['missing_reason'] ?? '')) === ''
+        )->values();
+
+        if ($missingWithoutReason->isNotEmpty()) {
+            $names = $missingWithoutReason->pluck('document_name')->implode(', ');
+
             return response()->json([
-                'message' => "Masih ada {$uncheckedCount} dokumen yang belum ditandai lengkap.",
+                'message' => "Wajib mengisi komentar/alasan untuk dokumen yang belum lengkap: {$names}.",
             ], 422);
         }
 
-        $user = $request->user();
         $oldStatus = $claimFile->status;
+        $hasIncompleteWithReason = $uncheckedDocs->isNotEmpty();
+        $incompleteSummary = $uncheckedDocs
+            ->map(fn(array $doc) => "{$doc['document_name']} (" . trim((string) $doc['missing_reason']) . ')')
+            ->implode('; ');
 
-        DB::transaction(function () use ($claimFile, $user, $oldStatus) {
+        DB::transaction(function () use ($claimFile, $user, $oldStatus, $hasIncompleteWithReason, $incompleteSummary) {
             $claimFile->status = 'terkumpul';
             $claimFile->submitted_by = $user->user_id;
             $claimFile->submitted_at = now();
+
+            if ($hasIncompleteWithReason) {
+                $claimFile->general_note = "Dikumpulkan dengan catatan kekurangan: {$incompleteSummary}";
+            }
+
             $claimFile->save();
 
             AuditLog::create([
                 'claim_files_id' => $claimFile->claim_files_id,
                 'user_id' => $user->user_id,
-                'action' => 'submitted',
+                'action' => $hasIncompleteWithReason ? 'submitted_with_notes' : 'submitted',
                 'old_value' => $oldStatus,
-                'new_value' => 'terkumpul',
+                'new_value' => $hasIncompleteWithReason ? "terkumpul (catatan: {$incompleteSummary})" : 'terkumpul',
             ]);
 
             $unitName = $claimFile->unit?->unit_name ?? 'Unit';
@@ -302,10 +407,12 @@ class UnitBerkasController extends Controller
             $alertType = $isResubmission ? 'resubmitted' : 'submitted';
             $notifTitle = $isResubmission
                 ? "Revisi Masuk — {$unitName}"
-                : "Berkas Masuk — {$unitName}";
-            $notifMessage = $isResubmission
-                ? "Perbaikan berkas {$claimFile->patient_name} (RM: {$claimFile->no_rm}) telah dikirim ulang oleh {$unitName} untuk diperiksa kembali."
-                : "{$claimFile->patient_name} (RM: {$claimFile->no_rm}) telah dikumpulkan oleh {$unitName} dan siap diperiksa.";
+                : ($hasIncompleteWithReason ? "Berkas Masuk (Catatan) — {$unitName}" : "Berkas Masuk — {$unitName}");
+            $notifMessage = $hasIncompleteWithReason
+                ? "{$claimFile->patient_name} (RM: {$claimFile->no_rm}) dikumpulkan oleh {$unitName} dengan berkas belum lengkap. Catatan: {$incompleteSummary}"
+                : ($isResubmission
+                    ? "Perbaikan berkas {$claimFile->patient_name} (RM: {$claimFile->no_rm}) telah dikirim ulang oleh {$unitName} untuk diperiksa kembali."
+                    : "{$claimFile->patient_name} (RM: {$claimFile->no_rm}) telah dikumpulkan oleh {$unitName} dan siap diperiksa.");
 
             $recipients = User::query()
                 ->where('is_active', true)
@@ -326,8 +433,12 @@ class UnitBerkasController extends Controller
 
         $claimFile->load(['unit', 'checklists', 'feedbacks' => fn($q) => $q->latest('created_at')]);
 
+        $responseMsg = $hasIncompleteWithReason
+            ? "Berkas {$claimFile->patient_name} berhasil dikumpulkan ke Casemix dengan catatan kekurangan dokumen."
+            : "Berkas {$claimFile->patient_name} berhasil dikumpulkan ke Casemix.";
+
         return response()->json([
-            'message' => "Berkas {$claimFile->patient_name} berhasil dikumpulkan ke Casemix.",
+            'message' => $responseMsg,
             'claim' => $this->transformClaim($claimFile, $mandatoryDocs),
         ]);
     }

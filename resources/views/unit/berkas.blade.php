@@ -182,6 +182,7 @@
 </div>
 
 {{-- MODAL 1: DETAIL BERKAS & CHECKLIST LIVE --}}
+<template x-teleport="body">
 <div id="ubClaimModal"
   class="ub-modal-backdrop fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-[2px]"
   onclick="if(event.target.id==='ubClaimModal') ubCloseClaimModal()">
@@ -280,6 +281,7 @@
         </div>
 
         <div id="ubModalChecklistList" class="space-y-3"></div>
+        <div id="ubModalReasonNotice" class="hidden p-3 rounded-xl text-xs font-semibold flex items-start gap-2"></div>
       </div>
     </div>
 
@@ -298,8 +300,10 @@
     </div>
   </div>
 </div>
+</template>
 
 {{-- MODAL 2: PILIH DOKUMEN TAMBAHAN --}}
+<template x-teleport="body">
 <div id="ubDocPickerModal"
   class="ub-modal-backdrop fixed inset-0 z-[60] flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-[2px]"
   onclick="if(event.target.id==='ubDocPickerModal') ubCloseDocPickerModal()">
@@ -335,6 +339,37 @@
     </div>
   </div>
 </div>
+</template>
+
+{{-- MODAL 3: KONFIRMASI HAPUS BERKAS TAMBAHAN --}}
+<template x-teleport="body">
+<div id="ubDeleteDocModal"
+  class="ub-modal-backdrop fixed inset-0 z-[65] flex items-center justify-center p-4 bg-slate-900/55 backdrop-blur-[2px]"
+  onclick="if(event.target.id==='ubDeleteDocModal') ubCloseDeleteDocModal()">
+  <div class="ub-modal-panel bg-white w-full max-w-sm rounded-3xl shadow-2xl border border-slate-100 p-6 text-center"
+    role="dialog" aria-modal="true" aria-labelledby="ubDeleteDocTitle">
+    <div class="w-14 h-14 mx-auto rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center mb-4 border border-rose-100">
+      <svg class="w-7 h-7" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+      </svg>
+    </div>
+    <h3 id="ubDeleteDocTitle" class="text-lg font-bold text-slate-900">Hapus Berkas Tambahan?</h3>
+    <p class="text-sm text-slate-500 mt-1.5 leading-relaxed">
+      Dokumen <span id="ubDeleteDocName" class="font-semibold text-slate-800"></span> akan dihapus dari checklist pasien ini.
+    </p>
+    <div class="mt-6 flex items-center gap-3">
+      <button type="button" onclick="ubCloseDeleteDocModal()"
+        class="flex-1 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 font-semibold text-sm transition">
+        Batal
+      </button>
+      <button type="button" id="ubBtnConfirmDeleteDoc" onclick="ubConfirmRemoveDoc()"
+        class="flex-1 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:bg-rose-300 text-white font-semibold text-sm shadow-sm transition">
+        Ya, Hapus
+      </button>
+    </div>
+  </div>
+</div>
+</template>
 
 {{-- TOAST CONTAINER --}}
 <div id="ubToastContainer"
@@ -349,6 +384,7 @@
       checklist: @json(url('/unit/berkas')) + '/__ID__/checklist',
       checkAll: @json(url('/unit/berkas')) + '/__ID__/check-all',
       documents: @json(url('/unit/berkas')) + '/__ID__/documents',
+      removeDocument: @json(url('/unit/berkas')) + '/__ID__/documents/__ITEM_ID__',
       submit: @json(url('/unit/berkas')) + '/__ID__/submit',
     },
     quickChips: ['Kurang TTD DPJP', 'Menunggu Hasil Lab', 'SEP Belum Valid', 'Billing Belum Final'],
@@ -706,6 +742,7 @@
   }
 
   function ubCloseClaimModal() {
+    ubCloseDeleteDocModal();
     ubCloseDocPickerModal();
     document.getElementById('ubClaimModal').classList.remove('active');
     ubActiveClaimId = null;
@@ -716,18 +753,36 @@
   function ubValidateSubmitButton(c) {
     const sepVal = (document.getElementById('ubModalSepInput').value || '').trim();
     const warning = document.getElementById('ubModalSepWarning');
+    const notice = document.getElementById('ubModalReasonNotice');
     const submitBtn = document.getElementById('ubBtnSubmitCasemix');
     const readOnly = ubIsReadOnly(c);
 
-    const allChecked = (c.docs || []).length > 0 && c.docs.every(d => d.is_checked);
+    const docs = c.docs || [];
+    const uncheckedDocs = docs.filter(d => !d.is_checked);
+    const missingWithoutReason = uncheckedDocs.filter(d => !(d.missing_reason || '').trim());
+
     warning.classList.toggle('hidden', sepVal !== '' || readOnly);
+
+    if (notice) {
+      if (readOnly || uncheckedDocs.length === 0) {
+        notice.classList.add('hidden');
+      } else if (missingWithoutReason.length > 0) {
+        notice.className = 'p-3 rounded-xl text-xs font-semibold flex items-start gap-2 bg-amber-50 border border-amber-200 text-amber-900';
+        notice.textContent = `Masih ada ${missingWithoutReason.length} dokumen belum lengkap yang belum diberi alasan/komentar. Isi komentar/alasan agar berkas tetap dapat dikumpulkan.`;
+      } else {
+        notice.className = 'p-3 rounded-xl text-xs font-semibold flex items-start gap-2 bg-sky-50 border border-sky-200 text-sky-900';
+        notice.textContent = `${uncheckedDocs.length} dokumen belum lengkap sudah memiliki alasan/komentar. Berkas dapat dikumpulkan dengan catatan ke Casemix.`;
+      }
+    }
 
     if (readOnly) {
       submitBtn.disabled = true;
       submitBtn.querySelector('span').textContent = c.status === 'Terverifikasi' ? 'Sudah Terverifikasi' : 'Sudah Dikumpulkan';
     } else {
-      submitBtn.disabled = sepVal === '' || !allChecked;
-      submitBtn.querySelector('span').textContent = 'Kumpulkan ke Casemix';
+      submitBtn.disabled = sepVal === '' || missingWithoutReason.length > 0;
+      submitBtn.querySelector('span').textContent = uncheckedDocs.length > 0
+        ? 'Kumpulkan dengan Catatan'
+        : 'Kumpulkan ke Casemix';
     }
   }
 
@@ -787,9 +842,20 @@
               ${d.is_mandatory ? 'Wajib' : 'Tambahan'}
             </span>
           </label>
-          <span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full ${checked ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-800'}">
-            ${checked ? 'Lengkap' : 'Belum'}
-          </span>
+          <div class="flex items-center gap-2 shrink-0">
+            <span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full ${checked ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-800'}">
+              ${checked ? 'Lengkap' : 'Belum'}
+            </span>
+            ${(!d.is_mandatory && !readOnly && d.checklist_item_id) ? `
+              <button type="button" onclick="ubRemoveDoc(${idx})" title="Hapus berkas tambahan"
+                aria-label="Hapus ${ubEsc(d.document_name)}"
+                class="p-1.5 rounded-lg text-rose-600 hover:bg-rose-100 border border-transparent hover:border-rose-200 transition">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                </svg>
+              </button>
+            ` : ''}
+          </div>
         </div>
         ${!checked ? `
           <div class="space-y-1.5 pt-1 border-t border-amber-200/70">
@@ -813,7 +879,7 @@
     }).join('');
   }
 
-  async function ubSaveChecklistItem(claim, doc) {
+  async function ubSaveChecklistItem(claim, doc, rerenderList = true) {
     ubSetLiveBadge('saving');
     try {
       const res = await ubRequest(
@@ -828,7 +894,9 @@
         }
       );
       const updated = ubReplaceClaim(res.claim);
-      ubRenderModalChecklist(updated);
+      if (rerenderList) {
+        ubRenderModalChecklist(updated);
+      }
       ubValidateSubmitButton(updated);
       ubSetLiveBadge('ok');
       ubRenderCalendar();
@@ -848,7 +916,7 @@
     if (isChecked) doc.missing_reason = '';
     ubRenderModalChecklist(c);
     ubValidateSubmitButton(c);
-    ubSaveChecklistItem(c, doc);
+    ubSaveChecklistItem(c, doc, true);
   }
 
   function ubUpdateDocReason(idx, val) {
@@ -857,11 +925,12 @@
     const doc = c.docs[idx];
     if (!doc) return;
     doc.missing_reason = val;
+    ubValidateSubmitButton(c);
     ubSetLiveBadge('saving');
 
     clearTimeout(ubReasonTimers[idx]);
     ubReasonTimers[idx] = setTimeout(() => {
-      ubSaveChecklistItem(c, doc);
+      ubSaveChecklistItem(c, doc, false);
     }, 500);
   }
 
@@ -873,7 +942,68 @@
     const cur = (doc.missing_reason || '').trim();
     doc.missing_reason = cur ? (cur.includes(chip) ? cur : `${cur}; ${chip}`) : chip;
     ubRenderModalChecklist(c);
-    ubSaveChecklistItem(c, doc);
+    ubValidateSubmitButton(c);
+    ubSaveChecklistItem(c, doc, true);
+  }
+
+  let ubPendingDeleteIdx = null;
+
+  function ubRemoveDoc(idx) {
+    const c = ubClaims.find(x => x.id === ubActiveClaimId);
+    if (!c || ubIsReadOnly(c)) return;
+    const doc = c.docs[idx];
+    if (!doc || doc.is_mandatory || !doc.checklist_item_id) return;
+
+    ubPendingDeleteIdx = idx;
+    document.getElementById('ubDeleteDocName').textContent = `"${doc.document_name}"`;
+    const btn = document.getElementById('ubBtnConfirmDeleteDoc');
+    btn.disabled = false;
+    btn.textContent = 'Ya, Hapus';
+    document.getElementById('ubDeleteDocModal').classList.add('active');
+  }
+
+  function ubCloseDeleteDocModal() {
+    document.getElementById('ubDeleteDocModal').classList.remove('active');
+    ubPendingDeleteIdx = null;
+  }
+
+  async function ubConfirmRemoveDoc() {
+    if (ubPendingDeleteIdx === null) return;
+    const c = ubClaims.find(x => x.id === ubActiveClaimId);
+    if (!c || ubIsReadOnly(c)) {
+      ubCloseDeleteDocModal();
+      return;
+    }
+    const doc = c.docs[ubPendingDeleteIdx];
+    if (!doc || doc.is_mandatory || !doc.checklist_item_id) {
+      ubCloseDeleteDocModal();
+      return;
+    }
+
+    const btn = document.getElementById('ubBtnConfirmDeleteDoc');
+    btn.disabled = true;
+    btn.textContent = 'Menghapus...';
+    ubSetLiveBadge('saving');
+
+    try {
+      const url = UB_CONFIG.routes.removeDocument
+        .replace('__ID__', c.id)
+        .replace('__ITEM_ID__', doc.checklist_item_id);
+      const res = await ubRequest(url, 'DELETE');
+      const updated = ubReplaceClaim(res.claim);
+      ubCloseDeleteDocModal();
+      ubRenderModalChecklist(updated);
+      ubValidateSubmitButton(updated);
+      ubSetLiveBadge('ok');
+      ubRenderCalendar();
+      ubRenderTable();
+      ubToast(res.message || 'Dokumen tambahan berhasil dihapus.', 'success');
+    } catch (err) {
+      btn.disabled = false;
+      btn.textContent = 'Ya, Hapus';
+      ubSetLiveBadge('error');
+      ubToast(err.message, 'danger');
+    }
   }
 
   async function ubCheckAllDocs() {
@@ -907,9 +1037,19 @@
     ubSetLiveBadge('saving');
 
     try {
+      const reasons = (c.docs || [])
+        .filter(d => !d.is_checked)
+        .map(d => ({
+          checklist_item_id: d.checklist_item_id || null,
+          checklist_id: d.checklist_id || null,
+          document_name: d.document_name,
+          missing_reason: (d.missing_reason || '').trim(),
+        }));
+
       const res = await ubRequest(
         UB_CONFIG.routes.submit.replace('__ID__', c.id),
-        'POST'
+        'POST',
+        { reasons }
       );
       ubReplaceClaim(res.claim);
       ubSetLiveBadge('ok');
