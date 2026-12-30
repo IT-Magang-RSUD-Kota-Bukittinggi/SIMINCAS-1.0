@@ -7,6 +7,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Schema;
+use App\Support\ClaimStatus;
 
 class DashboardController extends Controller
 {
@@ -213,24 +214,23 @@ class DashboardController extends Controller
         $category = $request->route('category', 'Semua');
         $sidebarCounts = $this->sidebarCounts();
 
-        $monthParam = $request->query('month');
+        $monthParam = (string) $request->query('month', '');
         $selectedDate = $request->query('date');
         $statusFilter = $request->query('status');
         $unitFilter = $request->query('unit_id');
         $search = trim((string) $request->query('q', ''));
 
         $monthStart = Carbon::now('Asia/Jakarta')->startOfMonth();
-        if (is_string($monthParam) && preg_match('/^\d{4}-\d{2}$/', $monthParam)) {
-            try {
-                $monthStart = Carbon::createFromFormat('Y-m', $monthParam, 'Asia/Jakarta')->startOfMonth();
-            } catch (\Throwable) {
-                $monthStart = Carbon::now('Asia/Jakarta')->startOfMonth();
+        if (preg_match('/^\d{4}-\d{2}$/', $monthParam)) {
+            [$y, $m] = array_map('intval', explode('-', $monthParam));
+            if ($m >= 1 && $m <= 12) {
+                $monthStart = Carbon::createFromDate($y, $m, 1, 'Asia/Jakarta')->startOfMonth();
             }
         }
-        $monthEnd = (clone $monthStart)->endOfMonth();
 
-        $prevMonth = (clone $monthStart)->subMonth()->format('Y-m');
-        $nextMonth = (clone $monthStart)->addMonth()->format('Y-m');
+        $monthEnd = $monthStart->copy()->endOfMonth();
+        $prevMonth = $monthStart->copy()->subMonthsNoOverflow()->format('Y-m');
+        $nextMonth = $monthStart->copy()->addMonthsNoOverflow()->format('Y-m');
         $monthLabel = $monthStart->copy()->locale('id')->translatedFormat('F Y');
 
         $claims = collect();
@@ -254,6 +254,13 @@ class DashboardController extends Controller
                 ->get();
         }
 
+        $categoryLabel = match ($category) {
+            'Poli' => 'Poli (Rawat Jalan)',
+            'Ranap' => 'Ranap (Rawat Inap)',
+            'IGD' => 'IGD',
+            default => 'Semua Unit',
+        };
+
         if ($hasClaimFiles) {
             $baseQuery = DB::table('claim_files as cf');
             $typeCol = null;
@@ -273,34 +280,37 @@ class DashboardController extends Controller
             $countsByCategory['Semua'] = (clone $baseQuery)->count();
 
             $categoryQuery = (clone $baseQuery);
-if ($typeCol !== null && $category !== 'Semua') {
-    $typeNormExpr = "LOWER(REPLACE(REPLACE(TRIM({$typeCol}), '-', '_'), ' ', '_'))";
-    $targets = match ($category) {
-        'Ranap', 'Rawat Inap' => ['ranap', 'rawat_inap', 'rawat_inap_rs'],
-        'IGD', 'UGD' => ['igd', 'ugd'],
-        default => ['poli', 'rawat_jalan', 'rajal'],
-    };
-    $categoryQuery->whereIn(DB::raw($typeNormExpr), $targets);
-}
+            if ($typeCol !== null && $category !== 'Semua') {
+                $normalizedExpr = "LOWER(TRIM(REPLACE(REPLACE({$typeCol}, '_', ' '), '-', ' ')))";
 
-            // Rekap kalender per tanggal di bulan aktif (berdasarkan kategori aktif)
+                $targets = match ($category) {
+                    'Ranap' => ['ranap', 'rawat inap', 'rawat inap (ranap)'],
+                    'IGD' => ['igd', 'instalasi gawat darurat'],
+                    default => ['poli', 'rawat jalan', 'poli rawat jalan'],
+                };
+
+                $categoryQuery->whereIn(DB::raw($normalizedExpr), $targets);
+            }
+
             $monthRows = (clone $categoryQuery)
                 ->whereBetween('cf.service_date', [$monthStart->toDateString(), $monthEnd->toDateString()])
                 ->select('cf.service_date', 'cf.status')
                 ->get();
 
             foreach ($monthRows as $r) {
-                $d = (string) $r->service_date;
+                $d = ClaimStatus::formatDate($r->service_date);
+                if ($d === '') {
+                    continue;
+                }
                 if (! isset($calendarVisits[$d])) {
                     $calendarVisits[$d] = ['total' => 0, 'issue' => 0];
                 }
                 $calendarVisits[$d]['total']++;
-                if (in_array($r->status, ['Menunggu SEP', 'Belum Lengkap', 'Perlu Revisi', 'revision_needed'], true)) {
+                if (ClaimStatus::normalize($r->status) !== 'terverifikasi') {
                     $calendarVisits[$d]['issue']++;
                 }
             }
 
-            // Filter daftar & tabel
             $filteredQuery = (clone $categoryQuery);
             if (is_string($selectedDate) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $selectedDate)) {
                 $filteredQuery->whereDate('cf.service_date', $selectedDate);
@@ -319,7 +329,6 @@ if ($typeCol !== null && $category !== 'Semua') {
                 });
             }
 
-            $selectCols = ['cf.*', DB::raw($nameCol . ' as unit_name')];
             if (Schema::hasTable('claim_file_checklists')) {
                 $filteredQuery->leftJoin('claim_file_checklists as cfc', 'cfc.claim_files_id', '=', 'cf.claim_files_id')
                     ->select([
@@ -349,7 +358,7 @@ if ($typeCol !== null && $category !== 'Semua') {
                         DB::raw($nameCol)
                     );
             } else {
-                $filteredQuery->select($selectCols);
+                $filteredQuery->select(['cf.*', DB::raw($nameCol . ' as unit_name')]);
             }
 
             $claims = $filteredQuery
@@ -359,38 +368,137 @@ if ($typeCol !== null && $category !== 'Semua') {
                 ->get();
         }
 
-        // Susun grid kalender (awal minggu Minggu)
-        $gridStart = (clone $monthStart)->startOfWeek(Carbon::SUNDAY);
-        $gridEnd = (clone $monthEnd)->endOfWeek(Carbon::SATURDAY);
+        $claimsByDate = $claims->groupBy(fn($item) => ClaimStatus::formatDate(data_get($item, 'service_date')));
+
+        $gridStart = $monthStart->copy()->startOfWeek(Carbon::SUNDAY);
+        $gridEnd = $monthEnd->copy()->endOfWeek(Carbon::SATURDAY);
         $calendarDays = [];
+
         for ($cursor = $gridStart->copy(); $cursor->lte($gridEnd); $cursor->addDay()) {
             $dateStr = $cursor->toDateString();
             $info = $calendarVisits[$dateStr] ?? ['total' => 0, 'issue' => 0];
+            $dayClaims = $claimsByDate->get($dateStr, collect());
+            $fallbackTotal = $dayClaims->count();
+            $fallbackIssue = $dayClaims->filter(
+                fn($item) => ClaimStatus::normalize(data_get($item, 'status')) !== 'terverifikasi'
+            )->count();
+
+            $total = max((int) $info['total'], $fallbackTotal);
+            $issueCount = (int) $info['issue'];
+            if ($issueCount === 0 && $fallbackIssue > 0) {
+                $issueCount = $fallbackIssue;
+            }
+
+            $isSelected = ($selectedDate ?? '') === $dateStr;
+            $inMonth = $cursor->month === $monthStart->month;
+            $hasTotal = $total > 0;
+            $hasIssue = $issueCount > 0;
+            $allVerified = $hasTotal && ! $hasIssue;
+
+            if ($isSelected) {
+                $boxClass = 'bg-simincas-forest text-white border-simincas-forest ring-2 ring-simincas-sprout';
+                $boxStyle = '';
+            } elseif (! $inMonth) {
+                $boxClass = 'bg-slate-50/70 border-slate-100 text-slate-300';
+                $boxStyle = '';
+            } elseif ($hasIssue) {
+                $boxClass = 'bg-rose-100 text-rose-950 border-rose-300 hover:bg-rose-200/80 hover:border-rose-400';
+                $boxStyle = 'background-color:#ffe4e6;border-color:#fda4af;color:#881337;';
+            } elseif ($allVerified) {
+                $boxClass = 'bg-emerald-100 text-emerald-950 border-emerald-300 hover:bg-emerald-200/80 hover:border-emerald-400';
+                $boxStyle = 'background-color:#d1fae5;border-color:#6ee7b7;color:#064e3b;';
+            } else {
+                $boxClass = 'bg-white text-slate-700 border-simincas-mist/80 hover:border-simincas-leaf';
+                $boxStyle = '';
+            }
+
             $calendarDays[] = [
                 'date' => $dateStr,
                 'day' => $cursor->day,
-                'in_month' => $cursor->month === $monthStart->month,
-                'total' => $info['total'],
-                'issue' => $info['issue'],
+                'in_month' => $inMonth,
+                'total' => $total,
+                'issue' => $issueCount,
+                'has_total' => $hasTotal,
+                'has_issue' => $hasIssue,
+                'is_selected' => $isSelected,
+                'box_class' => $boxClass,
+                'box_style' => $boxStyle,
+                'text_class' => $isSelected ? 'text-simincas-mist' : ($hasIssue ? 'text-rose-900' : 'text-emerald-900'),
+                'url' => $request->fullUrlWithQuery([
+                    'month' => $monthStart->format('Y-m'),
+                    'date' => $isSelected ? null : $dateStr,
+                ]),
             ];
         }
 
+        $userRoleRaw = $request->user()?->role;
+        $userRoleVal = strtolower(trim((string) ($userRoleRaw instanceof \BackedEnum ? $userRoleRaw->value : $userRoleRaw)));
+        $isCasemixUser = in_array($userRoleVal, ['admin_casemix', 'casemix'], true)
+            || $request->is('casemix/*')
+            || $request->routeIs('casemix.*');
+        $tabPrefix = $isCasemixUser ? 'casemix' : 'super-admin';
+
+        $tabDefs = [
+            ['key' => 'Semua', 'label' => 'Semua Unit', 'suffix' => 'unit.index', 'count' => $countsByCategory['Semua']],
+            ['key' => 'Poli', 'label' => 'Poli', 'suffix' => 'unit.poli', 'count' => $countsByCategory['Poli']],
+            ['key' => 'IGD', 'label' => 'IGD', 'suffix' => 'unit.igd', 'count' => $countsByCategory['IGD']],
+            ['key' => 'Ranap', 'label' => 'Rawat Inap', 'suffix' => 'unit.ranap', 'count' => $countsByCategory['Ranap']],
+        ];
+
+        $tabs = array_map(function (array $tab) use ($category, $tabPrefix) {
+            $primaryRoute = "{$tabPrefix}.{$tab['suffix']}";
+            $fallbackRoute = "super-admin.{$tab['suffix']}";
+            $routeName = Route::has($primaryRoute)
+                ? $primaryRoute
+                : (Route::has($fallbackRoute) ? $fallbackRoute : null);
+
+            return [
+                'key' => $tab['key'],
+                'label' => $tab['label'],
+                'count' => $tab['count'],
+                'active' => $category === $tab['key'],
+                'href' => $routeName ? route($routeName) : '#',
+            ];
+        }, $tabDefs);
+
+        $claimRows = $claims->map(function ($claim) use ($categoryLabel) {
+            $statusKey = ClaimStatus::normalize($claim->status ?? 'belum_lengkap');
+            $isVerified = $statusKey === 'terverifikasi';
+            $payload = ClaimStatus::buildModalPayload($claim, $categoryLabel, $statusKey);
+
+            return [
+                'raw' => $claim,
+                'status_key' => $statusKey,
+                'is_verified' => $isVerified,
+                'badge_label' => ClaimStatus::label($statusKey, $claim->status ?? null),
+                'badge_class' => ClaimStatus::badgeClass($isVerified),
+                'checklist_done' => (int) ($claim->checklist_done ?? 0),
+                'checklist_total' => (int) ($claim->checklist_total ?? 0),
+                'payload_json' => json_encode($payload, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP),
+            ];
+        })->values();
+
         return view('dashboards.super-admin-unit', [
-            'role' => $this->currentRole(),
+            'role' => $isCasemixUser ? 'admin_casemix' : 'super_admin',
             'category' => $category,
+            'categoryLabel' => $categoryLabel,
             'sidebarCounts' => $sidebarCounts,
             'countsByCategory' => $countsByCategory,
+            'tabs' => $tabs,
             'monthParam' => $monthStart->format('Y-m'),
             'monthLabel' => $monthLabel,
             'prevMonth' => $prevMonth,
             'nextMonth' => $nextMonth,
             'selectedDate' => $selectedDate,
             'statusFilter' => $statusFilter,
+            'currentStatusFilter' => ClaimStatus::normalize($statusFilter ?? ''),
+            'statusOptions' => ClaimStatus::LABELS,
             'unitFilter' => $unitFilter,
             'search' => $search,
             'unitOptions' => $unitOptions,
             'calendarDays' => $calendarDays,
             'claims' => $claims,
+            'claimRows' => $claimRows,
         ]);
     }
 
@@ -485,10 +593,10 @@ if ($typeCol !== null && $category !== 'Semua') {
                 $baseJoin->leftJoin('units as u', 'u.unit_id', '=', 'cf.unit_id');
             }
 
-            
-    $routeUrl = Route::has('casemix.unit.index')
-    ? route('casemix.unit.index')
-    : (Route::has('super-admin.unit.index') ? route('super-admin.unit.index') : '#');
+
+            $routeUrl = Route::has('casemix.unit.index')
+                ? route('casemix.unit.index')
+                : (Route::has('super-admin.unit.index') ? route('super-admin.unit.index') : '#');
 
             $activities = (clone $baseJoin)
                 ->select([
