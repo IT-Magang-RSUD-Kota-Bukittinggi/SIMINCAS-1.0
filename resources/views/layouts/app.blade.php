@@ -31,6 +31,8 @@
 </head>
 
 <body class="min-h-screen bg-[#F4F9EE] text-slate-800 antialiased" x-data="{ sidebarOpen: false, logoutModalOpen: false }">
+    @include('layouts.partials.toast')
+    
     <div class="min-h-screen flex">
         {{-- Overlay mobile --}}
         <div x-show="sidebarOpen" x-cloak @click="sidebarOpen = false"
