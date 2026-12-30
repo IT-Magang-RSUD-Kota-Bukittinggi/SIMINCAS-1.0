@@ -3,6 +3,8 @@
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\ProfileController;
 use Illuminate\Support\Facades\Route;
+use App\Http\Controllers\ReportController;
+use App\Http\Controllers\BerkasController;
 
 Route::get('/', function () {
     if (! auth()->check()) {
@@ -26,7 +28,14 @@ Route::middleware(['auth', 'role:super_admin'])
             ->name('dashboard');
 
         Route::get('/akun', [DashboardController::class, 'akun'])->name('akun.index');
-        Route::get('/laporan', [DashboardController::class, 'laporan'])->name('laporan.index');
+        Route::prefix('laporan')->name('laporan.')->controller(ReportController::class)->group(function () {
+            Route::get('/', 'index')->name('index');
+            Route::get('/unit', 'perUnit')->name('unit');
+            Route::get('/unit/{unit}', 'detailUnit')->whereNumber('unit')->name('detail-unit');
+            Route::get('/kunjungan', 'perKunjungan')->name('kunjungan');
+            Route::get('/export', 'export')->name('export');
+});
+
         Route::get('/berkas', [DashboardController::class, 'berkas'])->name('berkas.index');
 
         Route::prefix('unit')->name('unit.')->group(function () {
@@ -82,6 +91,13 @@ Route::middleware(['auth', 'role:admin_unit'])
 Route::middleware('auth')->group(function () {
     Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
     Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
+});
+
+Route::prefix('kelola-berkas')->name('berkas.')->group(function () {
+    Route::get('/', [BerkasController::class, 'index'])->name('index');
+    Route::post('/', [BerkasController::class, 'store'])->name('store');
+    Route::put('/{berkas}', [BerkasController::class, 'update'])->name('update');
+    Route::delete('/{berkas}', [BerkasController::class, 'destroy'])->name('destroy');
 });
 
 require __DIR__.'/auth.php';
