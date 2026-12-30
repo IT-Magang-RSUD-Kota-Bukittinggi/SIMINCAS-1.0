@@ -28,6 +28,7 @@ Route::middleware(['auth', 'role:super_admin'])
         Route::get('/akun', [DashboardController::class, 'akun'])->name('akun.index');
         Route::get('/laporan', [DashboardController::class, 'laporan'])->name('laporan.index');
         Route::get('/berkas', [DashboardController::class, 'berkas'])->name('berkas.index');
+        Route::get('/audit', [DashboardController::class, 'audit'])->name('audit.index');
 
         Route::prefix('unit')->name('unit.')->group(function () {
             Route::get('/', [DashboardController::class, 'unitCategory'])
