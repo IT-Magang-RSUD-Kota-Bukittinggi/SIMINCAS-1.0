@@ -22,16 +22,19 @@
 
                 <div class="flex flex-wrap items-center gap-2">
                     @foreach ($tabs as $tab)
+                        @php $count = (int) ($tab['count'] ?? 0); @endphp
                         <a href="{{ $tab['href'] }}"
                             class="inline-flex items-center gap-2 px-4 py-2 rounded-full text-xs font-bold border transition
                 {{ $tab['active']
                     ? 'bg-simincas-forest text-white border-simincas-forest shadow-xs'
                     : 'bg-white text-slate-700 border-simincas-mist hover:bg-simincas-mist/50 hover:text-simincas-forest' }}">
                             <span>{{ $tab['label'] }}</span>
-                            <span
-                                class="px-1.5 py-0.5 rounded-full text-[10px] {{ $tab['active'] ? 'bg-white/20 text-white' : 'bg-simincas-mist text-simincas-forest' }}">
-                                {{ $tab['count'] }}
-                            </span>
+                            @if ($count > 0)
+                                <span
+                                    class="px-1.5 py-0.5 rounded-full text-[10px] font-extrabold {{ $tab['active'] ? 'bg-rose-500 text-white' : 'bg-rose-100 text-rose-700 ring-1 ring-rose-300' }}">
+                                    {{ $count }}
+                                </span>
+                            @endif
                         </a>
                     @endforeach
                 </div>
@@ -112,7 +115,7 @@
             <div class="xl:col-span-5 bg-white rounded-2xl border border-simincas-mist shadow-sm p-5">
                 <div class="flex items-center justify-between gap-2 mb-3">
                     <div>
-                        <h3 class="text-sm font-bold text-simincas-forest">Daftar Kunjungan</h3>
+                        <h3 class="text-sm font-bold text-simincas-forest">Daftar Berkas yang Belum Terverifikasi</h3>
                         <p class="text-xs text-slate-500">
                             {{ ($selectedDate ?? '') !== '' ? $selectedDate : 'Semua tanggal' }}</p>
                     </div>

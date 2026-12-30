@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use BackedEnum;
 use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -12,11 +13,19 @@ class EnsureUserRole
     {
         $user = $request->user();
 
-        if (! $user || ! $user->is_active) {
-            abort(403, 'Akun Anda tidak aktif.');
+        if (! $user) {
+            return redirect()->route('login');
         }
 
-        if (! $user->hasRole(...$roles)) {
+        $rawRole = $user->role ?? $user->role_name ?? '';
+        $userRole = strtolower(trim($rawRole instanceof BackedEnum ? $rawRole->value : (string) $rawRole));
+
+        $allowedRoles = array_map(
+            static fn (string $role): string => strtolower(trim($role)),
+            $roles
+        );
+
+        if (! in_array($userRole, $allowedRoles, true)) {
             abort(403, 'Anda tidak memiliki hak akses ke halaman ini.');
         }
 
