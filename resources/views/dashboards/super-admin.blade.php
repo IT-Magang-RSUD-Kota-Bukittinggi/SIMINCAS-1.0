@@ -1,6 +1,10 @@
 @extends('layouts.app')
 
-@section('title', 'Dashboard Super Admin — SIMINCAS') @section('page-title', 'Dashboard Super Admin')
+@php
+    $isCasemixDash = ($role ?? '') === 'admin_casemix';
+    $dashRoleTitle = $isCasemixDash ? 'Admin Casemix' : 'Super Admin';
+@endphp
+@section('title', 'Dashboard ' . $dashRoleTitle . ' — SIMINCAS') @section('page-title', 'Dashboard ' . $dashRoleTitle)
 
 @section('content')
     @php
@@ -33,9 +37,9 @@
             class="rounded-2xl bg-gradient-to-r from-simincas-forest to-simincas-leaf text-white p-6 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-5">
             <div class="min-w-0"> <span
                     class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-simincas-mist text-simincas-forest">
-                    Super Admin </span>
+                    {{ $dashRoleTitle }} </span>
                 <h2 class="text-2xl sm:text-[26px] font-extrabold tracking-tight mt-2"> Selamat Datang,
-                    {{ $user->name ?? 'Admin' }} </h2>
+                    {{ $user->full_name ?? ($user->name ?? 'Admin') }} </h2>
                 <p class="text-sm text-simincas-mist mt-1"> Sistem Monitoring & Pengumpulan Berkas Casemix RSUD Kota
                     Bukittinggi </p>
             </div>

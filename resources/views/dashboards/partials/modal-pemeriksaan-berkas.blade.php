@@ -96,6 +96,9 @@
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                         <template x-for="(doc, idx) in activeClaim.checklist_items" :key="idx">
                             <div class="rounded-xl border border-slate-200 p-2.5 space-y-1.5 bg-slate-50/50">
+                                <input type="hidden" :name="'checklist[' + idx + '][checklist_item_id]'" :value="doc.checklist_item_id || ''">
+                                <input type="hidden" :name="'checklist[' + idx + '][checklist_id]'" :value="doc.checklist_id || ''">
+                                <input type="hidden" :name="'checklist[' + idx + '][name]'" :value="doc.name || ''">
                                 <label
                                     class="flex items-center gap-2 text-xs font-semibold text-slate-800 cursor-pointer">
                                     <input type="checkbox" :name="'checklist[' + idx + '][checked]'" value="1"

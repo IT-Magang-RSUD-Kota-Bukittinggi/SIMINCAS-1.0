@@ -116,6 +116,9 @@
                                 :class="doc.checked ?
                                     'border-emerald-200 bg-emerald-50/50' :
                                     'border-amber-200 bg-amber-50/60'">
+                                <input type="hidden" :name="'checklist[' + idx + '][checklist_item_id]'" :value="doc.checklist_item_id || ''">
+                                <input type="hidden" :name="'checklist[' + idx + '][checklist_id]'" :value="doc.checklist_id || ''">
+                                <input type="hidden" :name="'checklist[' + idx + '][name]'" :value="doc.name || ''">
                                 <div class="flex items-center justify-between gap-2">
                                     <label
                                         class="inline-flex items-center gap-2 text-xs font-bold text-slate-900 cursor-pointer">

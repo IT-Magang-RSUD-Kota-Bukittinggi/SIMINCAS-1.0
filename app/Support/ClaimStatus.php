@@ -51,10 +51,24 @@ class ClaimStatus
         return substr((string) $date, 0, 10);
     }
 
-    public static function buildModalPayload(object $claim, string $categoryLabel, string $statusKey): array
-    {
-        $done = (int) ($claim->checklist_done ?? 0);
-        $totalChk = (int) ($claim->checklist_total ?? 0);
+    public static function buildModalPayload(
+        object $claim,
+        string $categoryLabel,
+        string $statusKey,
+        ?array $checklistItems = null,
+        string $actionUrl = '#',
+        ?string $receivedLabel = null,
+        bool $markReceived = false
+    ): array {
+        $items = $checklistItems ?? [
+            ['checklist_item_id' => null, 'checklist_id' => null, 'name' => 'SEP', 'checked' => ! empty($claim->no_sep), 'note' => ''],
+            ['checklist_item_id' => null, 'checklist_id' => null, 'name' => 'SBBK', 'checked' => false, 'note' => ''],
+            ['checklist_item_id' => null, 'checklist_id' => null, 'name' => 'Resume / Asesmen Medis', 'checked' => false, 'note' => ''],
+            ['checklist_item_id' => null, 'checklist_id' => null, 'name' => 'Hasil Penunjang', 'checked' => false, 'note' => ''],
+        ];
+
+        $done = (int) ($claim->checklist_done ?? collect($items)->where('checked', true)->count());
+        $totalChk = (int) ($claim->checklist_total ?? count($items));
 
         return [
             'claim_files_id' => $claim->claim_files_id ?? null,
@@ -62,20 +76,15 @@ class ClaimStatus
             'no_rm' => $claim->no_rm ?? '-',
             'no_sep' => $claim->no_sep ?? '',
             'unit_name' => $claim->unit_name ?? $categoryLabel,
-            'service_date' => $claim->service_date ?? '-',
+            'service_date' => self::formatDate($claim->service_date ?? null) ?: '-',
             'status' => $statusKey,
             'general_note' => $claim->general_note ?? '',
             'checklist_done' => $done,
             'checklist_total' => $totalChk,
-            'mark_received' => false,
-            'received_label' => 'Belum dicatat penerimaannya',
-            'action_url' => '#',
-            'checklist_items' => [
-                ['name' => 'SEP', 'checked' => ! empty($claim->no_sep), 'note' => ''],
-                ['name' => 'SBBK', 'checked' => false, 'note' => ''],
-                ['name' => 'Resume / Asesmen Medis', 'checked' => false, 'note' => ''],
-                ['name' => 'Hasil Penunjang', 'checked' => false, 'note' => ''],
-            ],
+            'mark_received' => $markReceived,
+            'received_label' => $receivedLabel ?? 'Belum dicatat penerimaannya',
+            'action_url' => $actionUrl,
+            'checklist_items' => array_values($items),
         ];
     }
 }
