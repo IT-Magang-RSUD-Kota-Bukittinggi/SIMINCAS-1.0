@@ -87,6 +87,14 @@
         ];
     }
 
+    if ($isSuperAdmin) {
+    $otherMenus[] = [
+        'label' => 'Audit Log',
+        'route' => $resolveRoute('audit-log'),
+        'patterns' => ['super-admin.audit-log'],
+    ];
+}
+
     $dashRouteName = $resolveRoute('dashboard');
     $dashHas = $dashRouteName !== '' && \Illuminate\Support\Facades\Route::has($dashRouteName);
     $dashHref = $dashHas ? route($dashRouteName) : '#';

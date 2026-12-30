@@ -1,10 +1,10 @@
 <?php
 
+use App\Http\Controllers\AuditLogController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\ProfileController;
-use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\ReportController;
-use App\Http\Controllers\BerkasController;
+use Illuminate\Support\Facades\Route;
 
 Route::get('/', function () {
     if (! auth()->check()) {
@@ -34,9 +34,11 @@ Route::middleware(['auth', 'role:super_admin'])
             Route::get('/unit/{unit}', 'detailUnit')->whereNumber('unit')->name('detail-unit');
             Route::get('/kunjungan', 'perKunjungan')->name('kunjungan');
             Route::get('/export', 'export')->name('export');
-});
+        });
 
         Route::get('/berkas', [DashboardController::class, 'berkas'])->name('berkas.index');
+
+        Route::get('/audit-log', [AuditLogController::class, 'index'])->name('audit-log');
 
         Route::prefix('unit')->name('unit.')->group(function () {
             Route::get('/', [DashboardController::class, 'unitCategory'])
@@ -91,13 +93,6 @@ Route::middleware(['auth', 'role:admin_unit'])
 Route::middleware('auth')->group(function () {
     Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
     Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
-});
-
-Route::prefix('kelola-berkas')->name('berkas.')->group(function () {
-    Route::get('/', [BerkasController::class, 'index'])->name('index');
-    Route::post('/', [BerkasController::class, 'store'])->name('store');
-    Route::put('/{berkas}', [BerkasController::class, 'update'])->name('update');
-    Route::delete('/{berkas}', [BerkasController::class, 'destroy'])->name('destroy');
 });
 
 require __DIR__.'/auth.php';

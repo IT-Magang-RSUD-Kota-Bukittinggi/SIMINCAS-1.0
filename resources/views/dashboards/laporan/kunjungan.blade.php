@@ -26,6 +26,6 @@
             @empty <div class="p-6 text-center text-sm text-slate-400">Tidak ada kunjungan pada jenis unit ini.</div> @endforelse
         </section>
     @endforeach
-    <div>{{ $rows->links() }}</div>
+    <div>{{ $paginator->links() }}</div>
 </div>
 @endsection

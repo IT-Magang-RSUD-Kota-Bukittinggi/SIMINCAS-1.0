@@ -97,6 +97,7 @@ class ReportController extends Controller
             $row->category_label = self::CATEGORIES[$row->category_key]['label'];
             $row->status_key = ClaimStatus::normalize($row->status);
             $row->status_label = ClaimStatus::label($row->status_key, $row->status);
+
             return $row;
         });
     }
@@ -115,6 +116,7 @@ class ReportController extends Controller
     {
         $total = $rows->count();
         $complete = $rows->where('is_complete', true)->count();
+
         return [
             'total' => $total,
             'complete' => $complete,
@@ -138,6 +140,7 @@ class ReportController extends Controller
                 'units' => $categoryRows->groupBy('unit_id')->map(function ($unitRows) {
                     $stats = $this->summarize($unitRows);
                     $first = $unitRows->first();
+
                     return (object) array_merge($stats, [
                         'unit_id' => $first->unit_id,
                         'unit_name' => $first->unit_name,
@@ -149,7 +152,7 @@ class ReportController extends Controller
         });
 
         foreach (array_keys(self::CATEGORIES) as $key) {
-            if (!$groups->has($key)) {
+            if (! $groups->has($key)) {
                 $groups->put($key, [
                     'key' => $key,
                     'label' => self::CATEGORIES[$key]['label'],
@@ -173,17 +176,20 @@ class ReportController extends Controller
 
     public function perKunjungan(Request $request)
     {
-        $rows = $this->decorate(
-            $this->baseQuery($request)
-                ->orderBy('u.unit_name')
-                ->orderByDesc('cf.service_date')
-                ->orderByDesc('cf.claim_files_id')
-                ->paginate(40)->withQueryString()
-        );
+        $paginator = $this->baseQuery($request)
+            ->orderBy('u.unit_name')
+            ->orderByDesc('cf.service_date')
+            ->orderByDesc('cf.claim_files_id')
+            ->paginate(40)
+            ->withQueryString();
 
-        $byCategory = $rows->getCollection()->groupBy('category_key');
+        $decorated = $this->decorate($paginator->getCollection());
+        $paginator->setCollection($decorated);
+
+        $byCategory = $decorated->groupBy('category_key');
+
         return view('dashboards.laporan.kunjungan', array_merge(
-            $this->filters($request), compact('rows', 'byCategory')
+            $this->filters($request), compact('paginator', 'byCategory')
         ));
     }
 
@@ -213,6 +219,7 @@ class ReportController extends Controller
 
         $details = $claims->map(function ($claim) use ($checklistRows) {
             $claim->checklists = $checklistRows->where('claim_files_id', $claim->claim_files_id)->values();
+
             return $claim;
         });
 
@@ -225,6 +232,7 @@ class ReportController extends Controller
     public function export(Request $request): StreamedResponse
     {
         $rows = $this->decorate($this->baseQuery($request)->orderBy('u.unit_name')->orderByDesc('cf.service_date')->get());
+
         return response()->streamDownload(function () use ($rows) {
             $out = fopen('php://output', 'w');
             fprintf($out, chr(0xEF).chr(0xBB).chr(0xBF));
