@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\ProfileController;
+use App\Http\Controllers\BerkasController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', function () {
@@ -27,7 +28,12 @@ Route::middleware(['auth', 'role:super_admin'])
 
         Route::get('/akun', [DashboardController::class, 'akun'])->name('akun.index');
         Route::get('/laporan', [DashboardController::class, 'laporan'])->name('laporan.index');
-        Route::get('/berkas', [DashboardController::class, 'berkas'])->name('berkas.index');
+
+        // Kelola Data Berkas (CRUD)
+        Route::get('/berkas', [BerkasController::class, 'index'])->name('berkas.index');
+        Route::post('/berkas', [BerkasController::class, 'store'])->name('berkas.store');
+        Route::put('/berkas/{masterChecklist}', [BerkasController::class, 'update'])->name('berkas.update');
+        Route::delete('/berkas/{masterChecklist}', [BerkasController::class, 'destroy'])->name('berkas.destroy');
 
         Route::prefix('unit')->name('unit.')->group(function () {
             Route::get('/', [DashboardController::class, 'unitCategory'])
