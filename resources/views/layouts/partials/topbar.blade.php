@@ -83,7 +83,7 @@
                 @if (\Illuminate\Support\Facades\Route::has('logout'))
                     <form method="POST" action="{{ route('logout') }}">
                         @csrf
-                        <button type="submit"
+                        <button type="button" @click.prevent="logoutModalOpen = true"
                             class="w-full text-left px-4 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-50">
                             Keluar
                         </button>

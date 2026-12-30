@@ -66,7 +66,8 @@
                         <div>
                             <p class="text-sm font-semibold text-slate-900">
                                 {{ $fb['nama'] }}
-                                <span class="text-xs font-mono font-normal text-slate-500">&bull; RM {{ $fb['rm'] }}</span>
+                                <span class="text-xs font-mono font-normal text-slate-500">&bull; RM
+                                    {{ $fb['rm'] }}</span>
                             </p>
                             <p class="text-xs text-rose-700 mt-1">
                                 {{ $fb['unit'] }} &bull; {{ $fb['status'] }} — {{ $fb['pesan'] }}
@@ -75,10 +76,11 @@
                                 Tanggal kunjungan: {{ $fb['tanggal'] }}
                             </p>
                         </div>
-                        <a href="{{ $fb['url'] }}"
-                            class="self-start sm:self-center px-3.5 py-2 rounded-xl bg-simincas-forest hover:bg-[#37633D] text-white text-xs font-semibold transition shrink-0">
+                        <button type="button"
+                            onclick="window.dispatchEvent(new CustomEvent('open-pemeriksaan-modal', { detail: {{ $fb['payload_json'] }} }))"
+                            class="self-start sm:self-center px-3.5 py-2 rounded-xl bg-simincas-forest hover:bg-[#37633D] text-white text-xs font-semibold transition shrink-0 cursor-pointer">
                             Lihat &amp; Tindak Lanjut
-                        </a>
+                        </button>
                     </div>
                 @empty
                     <div class="p-6 text-center text-xs font-semibold text-simincas-forest bg-simincas-mist/30">
@@ -121,10 +123,19 @@
                                 </p>
                             </div>
                         </div>
-                        <a href="{{ $item['url'] }}"
-                            class="self-start sm:self-center text-xs font-bold text-simincas-forest hover:text-simincas-leaf hover:underline pl-6 sm:pl-0">
-                            Lihat berkas
-                        </a>
+                        @if ($item['is_verified'])
+                            <button type="button"
+                                onclick="window.dispatchEvent(new CustomEvent('open-rincian-modal', { detail: {{ $item['payload_json'] }} }))"
+                                class="self-start sm:self-center text-xs font-bold text-simincas-forest hover:text-simincas-leaf hover:underline pl-6 sm:pl-0 cursor-pointer">
+                                Lihat berkas
+                            </button>
+                        @else
+                            <button type="button"
+                                onclick="window.dispatchEvent(new CustomEvent('open-pemeriksaan-modal', { detail: {{ $item['payload_json'] }} }))"
+                                class="self-start sm:self-center text-xs font-bold text-simincas-forest hover:text-simincas-leaf hover:underline pl-6 sm:pl-0 cursor-pointer">
+                                Lihat berkas
+                            </button>
+                        @endif
                     </div>
                 @empty
                     <p class="py-6 text-center text-xs text-slate-400">Belum ada aktivitas kunjungan terbaru.</p>
@@ -141,22 +152,26 @@
                         <span class="text-xs font-bold text-slate-600">{{ $card['label'] }}</span>
                         <span class="w-9 h-9 rounded-xl {{ $card['icon_bg'] }} flex items-center justify-center">
                             @if ($card['icon'] === 'users')
-                                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2"
+                                    viewBox="0 0 24 24">
                                     <path stroke-linecap="round" stroke-linejoin="round"
                                         d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z" />
                                 </svg>
                             @elseif ($card['icon'] === 'check')
-                                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2"
+                                    viewBox="0 0 24 24">
                                     <path stroke-linecap="round" stroke-linejoin="round"
                                         d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
                                 </svg>
                             @elseif ($card['icon'] === 'warning')
-                                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2"
+                                    viewBox="0 0 24 24">
                                     <path stroke-linecap="round" stroke-linejoin="round"
                                         d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
                                 </svg>
                             @else
-                                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2"
+                                    viewBox="0 0 24 24">
                                     <path stroke-linecap="round" stroke-linejoin="round"
                                         d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
                                 </svg>
@@ -177,6 +192,10 @@
                 </div>
             @endforeach
         </section>
+
+        @include('dashboards.partials.modal-pemeriksaan-berkas')
+        @include('dashboards.partials.modal-rincian-berkas')
+
     </div>
 
     <script>

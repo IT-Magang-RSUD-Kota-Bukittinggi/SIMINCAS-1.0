@@ -110,15 +110,18 @@ class DashboardController extends Controller
                 $baseJoin->leftJoin('units as u', 'u.unit_id', '=', 'cf.unit_id');
             }
 
-            $routeUrl = Route::has('casemix.dashboard') ? route('casemix.dashboard') : '#';
+            $baseUnitUrl = Route::has('super-admin.unit.index') ? route('super-admin.unit.index') : '#';
 
             $activityQuery = (clone $baseJoin)
                 ->select([
                     'cf.claim_files_id',
+                    'cf.unit_id',
                     'cf.patient_name',
                     'cf.no_rm',
+                    'cf.no_sep',
                     'cf.service_date',
                     'cf.status',
+                    'cf.general_note',
                     DB::raw($unitNameExpr . ' as unit_name'),
                 ]);
 
@@ -130,11 +133,11 @@ class DashboardController extends Controller
                 ->orderByDesc('cf.claim_files_id')
                 ->limit(5)
                 ->get()
-                ->map(function ($row) use ($routeUrl) {
+                ->map(function ($row) use ($baseUnitUrl) {
                     $unit = $row->unit_name ?? '-';
                     $nama = $row->patient_name ?? '-';
                     $rm = $row->no_rm ?? '-';
-                    $tanggal = $row->service_date ? substr((string) $row->service_date, 0, 10) : '-';
+                    $tanggal = $row->service_date ? substr((string) $row->service_date, 0, 10) : '';
                     $statusKey = \App\Support\ClaimStatus::normalize($row->status ?? 'belum_lengkap');
                     $status = \App\Support\ClaimStatus::label($statusKey, $row->status ?? null);
 
@@ -144,14 +147,23 @@ class DashboardController extends Controller
                         ? 'bg-rose-600 ring-rose-100'
                         : ($isIssue ? 'bg-amber-500 ring-amber-100' : 'bg-simincas-leaf ring-simincas-mist');
 
+                    $itemUrl = ($baseUnitUrl !== '#' && $tanggal !== '')
+                        ? route('super-admin.unit.index', ['date' => $tanggal])
+                        : $baseUnitUrl;
+
+                    $isVerified = $statusKey === 'terverifikasi';
+                    $payload = \App\Support\ClaimStatus::buildModalPayload($row, $unit, $statusKey);
+
                     return [
+                        'claim_files_id' => $row->claim_files_id,
                         'unit' => $unit,
                         'nama' => $nama,
                         'rm' => $rm,
-                        'tanggal' => $tanggal,
-                        'status' => $status,
-                        'url' => $routeUrl,
+                        'tanggal' => $row->service_date ? substr((string) $row->service_date, 0, 10) : '-',
+                        'status' => \App\Support\ClaimStatus::label($statusKey, $row->status ?? null),
                         'dot_class' => $dotClass,
+                        'is_verified' => $isVerified,
+                        'payload_json' => json_encode($payload, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP),
                     ];
                 })
                 ->toArray();
@@ -159,8 +171,10 @@ class DashboardController extends Controller
             $feedbackQuery = (clone $baseJoin)
                 ->select([
                     'cf.claim_files_id',
+                    'cf.unit_id',
                     'cf.patient_name',
                     'cf.no_rm',
+                    'cf.no_sep',
                     'cf.service_date',
                     'cf.status',
                     'cf.general_note',
@@ -194,8 +208,10 @@ class DashboardController extends Controller
                     return in_array($key, ['menunggu_sep', 'belum_lengkap', 'perlu_revisi'], true);
                 })
                 ->take(10)
-                ->map(function ($row) use ($routeUrl) {
+                ->map(function ($row) use ($baseUnitUrl) {
+                    $unit = $row->unit_name ?? '-';
                     $statusKey = \App\Support\ClaimStatus::normalize($row->status ?? 'perlu_revisi');
+                    $isVerified = $statusKey === 'terverifikasi';
                     $status = \App\Support\ClaimStatus::label($statusKey, $row->status ?? null);
                     $pesan = $row->feedback_message
                         ?? $row->general_note
@@ -203,14 +219,25 @@ class DashboardController extends Controller
                             ? 'Nomor SEP belum diisi.'
                             : 'Masih terdapat dokumen yang perlu dilengkapi.');
 
+                    $tanggal = $row->service_date ? substr((string) $row->service_date, 0, 10) : '';
+                    $fbUrl = ($baseUnitUrl !== '#' && $tanggal !== '')
+                        ? route('super-admin.unit.index', ['date' => $tanggal])
+                        : $baseUnitUrl;
+
+                    $rowForPayload = clone $row;
+                    $rowForPayload->general_note = $pesan;
+                    $payload = \App\Support\ClaimStatus::buildModalPayload($rowForPayload, $unit, $statusKey);
+
                     return [
                         'nama' => $row->patient_name ?? '-',
                         'rm' => $row->no_rm ?? '-',
-                        'unit' => $row->unit_name ?? '-',
+                        'unit' => $unit,
                         'status' => $status,
-                        'tanggal' => $row->service_date ? substr((string) $row->service_date, 0, 10) : '-',
+                        'tanggal' => $tanggal !== '' ? $tanggal : '-',
                         'pesan' => $pesan,
-                        'url' => $routeUrl,
+                        'url' => $fbUrl,
+                        'is_verified' => $isVerified,
+                        'payload_json' => json_encode($payload, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP),
                     ];
                 })
                 ->values()
