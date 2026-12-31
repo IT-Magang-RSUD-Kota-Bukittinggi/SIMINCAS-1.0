@@ -1,169 +1,232 @@
-{{-- Samakan @extends & @section dengan file dashboard kamu --}}
 @extends('layouts.app')
 
+@section('title', 'Kelola Data Berkas — SIMINCAS')
+@section('page-title', 'Kelola Data Berkas')
+
 @section('content')
-<style>
-.kb{color:#0f172a;font-size:13px;padding:24px;max-width:960px;margin:0 auto}
-.kb *,.kb-modal *{box-sizing:border-box}
-.kb .row{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
-.kb h1{font-size:19px;font-weight:800;margin:0}
-.kb h3{font-size:13px;font-weight:700;margin:0}
-.kb p{color:#64748b;margin:4px 0 0;font-size:12px}
-.kb .box{background:#fff;border:1px solid #e2e8f0;border-radius:12px}
-.kb .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin:18px 0}
-.kb .card{padding:12px 14px;color:#64748b;font-size:11px}
-.kb .card b{display:block;font-size:20px;color:#0f172a;margin-top:4px}
-.kb .alert{padding:10px 14px;margin-top:12px;border-radius:8px;background:#ecfdf5;color:#047857}
-.kb .alert.err{background:#fff1f2;color:#be123c}
-.kb input,.kb select,.kb-modal input,.kb-modal select{border:1px solid #cbd5e1;border-radius:8px;padding:7px 10px;background:#fff}
-.kb .scroll{overflow-x:auto;border-top:1px solid #e2e8f0}
-.kb table{width:100%;border-collapse:collapse}
-.kb th{background:#f8fafc;color:#64748b;font-size:10px;text-transform:uppercase;text-align:left;padding:10px 16px}
-.kb td{padding:10px 16px;border-top:1px solid #f1f5f9}
-.kb .aksi{text-align:right;white-space:nowrap}
-.kb .aksi form{display:inline}
-.kb .badge{background:#ecfdf5;color:#0f766e;border-radius:20px;padding:3px 8px;font-size:10px;font-weight:700}
-.kb .badge.opsi{background:#f1f5f9;color:#475569}
-.kb .link{border:0;background:none;cursor:pointer;font-weight:600;color:#0f766e}
-.kb .link.del{color:#e11d48}
-.kb .btn,.kb-modal .btn{border:1px solid #cbd5e1;background:#fff;border-radius:8px;padding:9px 14px;font-weight:700;cursor:pointer}
-.kb .btn.pri,.kb-modal .btn.pri{background:#0f766e;border-color:#0f766e;color:#fff}
-.kb-modal{border:0;border-radius:12px;padding:20px;width:min(360px,92vw);margin:auto}
-.kb-modal::backdrop{background:rgba(15,23,42,.4)}
-.kb-modal label{display:block;margin-top:10px;font-size:12px}
-.kb-modal input[type=text],.kb-modal select{width:100%;margin-top:4px}
-</style>
-
-<div class="kb">
-    <div class="row">
-        <div>
-            <h1>Kelola Data Berkas</h1>
-            <p>Atur berkas wajib dan berkas pendukung untuk setiap jenis unit pelayanan.</p>
-        </div>
-        <button type="button" class="btn pri" onclick="kbForm(this)" data-url="{{ route('super-admin.berkas.store') }}">+ Tambah Berkas</button>
-    </div>
-
-    @if(session('success'))
-        <div class="alert">{{ session('success') }}</div>
-    @endif
-    @if($errors->any())
-        <div class="alert err">{{ $errors->first() }}</div>
-    @endif
-
-    <div class="cards">
-        @foreach($units as $key => $label)
-            <div class="box card">{{ $label }}<b>{{ $berkas->where('unit_type', $key)->count() }}</b></div>
-        @endforeach
-    </div>
-
-    <div class="box">
-        <div class="row" style="padding:14px 16px">
-            <div>
-                <h3>Daftar Berkas per Unit</h3>
-                <p>Berkas wajib merupakan daftar awal. Berkas pendukung dapat dipilih Admin Unit saat mengelola pasien.</p>
+    <div class="kb space-y-6">
+        {{-- Header --}}
+        <section
+            class="rounded-2xl bg-gradient-to-r from-simincas-forest to-simincas-leaf text-white p-5 sm:p-6 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div class="min-w-0">
+                <span
+                    class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-simincas-mist text-simincas-forest">
+                    Master Checklist
+                </span>
+                <h2 class="text-2xl sm:text-[26px] font-extrabold tracking-tight mt-2">
+                    Kelola Data Berkas
+                </h2>
+                <p class="text-xs sm:text-sm text-simincas-mist mt-1">
+                    Atur berkas wajib dan berkas pendukung untuk setiap jenis unit pelayanan.
+                </p>
             </div>
+
+            <button type="button" onclick="kbForm(this)" data-url="{{ route('super-admin.berkas.store') }}"
+                class="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-simincas-mist hover:bg-white text-simincas-forest text-xs sm:text-sm font-bold shadow-xs transition shrink-0 cursor-pointer">
+                <span>+ Tambah Berkas</span>
+            </button>
+        </section>
+
+        {{-- Alert --}}
+        @if (session('success'))
+            <div
+                class="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs sm:text-sm font-semibold text-emerald-800">
+                {{ session('success') }}
+            </div>
+        @endif
+        @if ($errors->any())
+            <div
+                class="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs sm:text-sm font-semibold text-rose-700">
+                {{ $errors->first() }}
+            </div>
+        @endif
+
+        {{-- Summary Cards --}}
+        <section class="grid grid-cols-1 sm:grid-cols-3 gap-5">
+            @foreach ($units as $key => $label)
+                <div
+                    class="bg-white rounded-2xl border border-simincas-mist shadow-sm p-5 flex flex-col justify-between min-h-[116px]">
+                    <span class="text-xs font-bold text-slate-600">{{ $label }}</span>
+                    <div class="mt-2">
+                        <span class="text-2xl sm:text-[28px] font-extrabold text-simincas-forest tracking-tight">
+                            {{ $berkas->where('unit_type', $key)->count() }}
+                        </span>
+                    </div>
+                </div>
+            @endforeach
+        </section>
+
+        {{-- Daftar Berkas per Unit --}}
+        <section class="bg-white rounded-2xl border border-simincas-mist shadow-sm overflow-hidden">
+            <div
+                class="px-5 py-4 border-b border-simincas-mist flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                <div>
+                    <h3 class="text-sm font-bold text-simincas-forest">Daftar Berkas per Unit</h3>
+                    <p class="text-xs text-slate-500 mt-0.5">
+                        Berkas wajib merupakan daftar awal. Berkas pendukung dapat dipilih Admin Unit saat mengelola pasien.
+                    </p>
+                </div>
+
+                <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+                    <input type="search" id="kbCari" placeholder="Cari nama berkas..." oninput="kbFilter()"
+                        class="rounded-xl border border-simincas-mist bg-white px-3.5 py-2 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-simincas-leaf/40">
+                    <select id="kbUnit" onchange="kbFilter()"
+                        class="rounded-xl border border-simincas-mist bg-white px-3.5 py-2 text-xs font-semibold text-simincas-forest focus:outline-none focus:ring-2 focus:ring-simincas-leaf/40">
+                        <option value="">Semua Unit</option>
+                        @foreach ($units as $key => $label)
+                            <option value="{{ $key }}">{{ $label }}</option>
+                        @endforeach
+                    </select>
+                </div>
+            </div>
+
+            <div class="overflow-x-auto">
+                <table class="w-full text-left border-collapse min-w-[720px] text-sm">
+                    <thead>
+                        <tr
+                            class="bg-simincas-mist/40 border-b border-simincas-mist text-xs uppercase text-simincas-forest">
+                            <th class="py-3 px-4">Nama Berkas</th>
+                            <th class="py-3 px-4">Jenis Unit</th>
+                            <th class="py-3 px-4">Kategori</th>
+                            <th class="py-3 px-4 text-right">Aksi</th>
+                        </tr>
+                    </thead>
+                    @foreach ($units as $key => $label)
+                        @php($items = $berkas->where('unit_type', $key))
+                        <tbody class="grup divide-y divide-slate-100" data-unit="{{ $key }}">
+                            <tr class="bg-simincas-mist/25">
+                                <th colspan="4" class="py-2.5 px-4 text-xs font-bold text-simincas-forest tracking-wide">
+                                    {{ $label }} ({{ $items->count() }} berkas)
+                                </th>
+                            </tr>
+                            @forelse ($items as $item)
+                                <tr class="data hover:bg-simincas-mist/20 transition"
+                                    data-nama="{{ $item->document_name }}">
+                                    <td class="py-3 px-4 font-semibold text-slate-900">{{ $item->document_name }}</td>
+                                    <td class="py-3 px-4 text-xs font-medium text-slate-600">{{ $label }}</td>
+                                    <td class="py-3 px-4">
+                                        @if ($item->is_mandatory)
+                                            <span
+                                                class="inline-flex px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800">
+                                                Wajib
+                                            </span>
+                                        @else
+                                            <span
+                                                class="inline-flex px-2.5 py-1 rounded-full text-xs font-bold bg-slate-100 text-slate-600">
+                                                Pendukung
+                                            </span>
+                                        @endif
+                                    </td>
+                                    <td class="py-3 px-4 text-right whitespace-nowrap">
+                                        <button type="button" onclick="kbForm(this)"
+                                            data-url="{{ route('super-admin.berkas.update', $item) }}"
+                                            data-nama="{{ $item->document_name }}" data-unit="{{ $item->unit_type }}"
+                                            data-wajib="{{ $item->is_mandatory ? 1 : 0 }}"
+                                            class="inline-flex items-center px-3 py-1.5 rounded-xl border border-simincas-mist bg-simincas-mist/40 hover:bg-simincas-mist text-simincas-forest text-xs font-bold transition cursor-pointer mr-1.5">
+                                            Edit
+                                        </button>
+                                        <form method="POST" action="{{ route('super-admin.berkas.destroy', $item) }}"
+                                            onsubmit="return confirm('Hapus berkas ini?')" class="inline">
+                                            @csrf
+                                            @method('DELETE')
+                                            <button type="submit"
+                                                class="inline-flex items-center px-3 py-1.5 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold transition cursor-pointer">
+                                                Hapus
+                                            </button>
+                                        </form>
+                                    </td>
+                                </tr>
+                            @empty
+                                <tr>
+                                    <td colspan="4" class="py-6 px-4 text-center text-xs text-slate-400">
+                                        Belum ada berkas untuk {{ $label }}.
+                                    </td>
+                                </tr>
+                            @endforelse
+                        </tbody>
+                    @endforeach
+                </table>
+            </div>
+        </section>
+    </div>
+
+    <dialog id="kbModal"
+        class="rounded-2xl border border-simincas-mist bg-white p-0 shadow-xl w-full max-w-md m-auto backdrop:bg-slate-900/45">
+        <form method="POST" id="kbFormEl" class="p-5 sm:p-6 space-y-4">
+            @csrf
+            <input type="hidden" name="_method" id="fMethod" value="POST">
+
+            <div class="flex items-center justify-between border-b border-simincas-mist pb-3">
+                <h3 id="kbJudul" class="text-base font-extrabold text-simincas-forest">Tambah Berkas</h3>
+                <button type="button" onclick="kbModal.close()"
+                    class="text-slate-400 hover:text-slate-700 text-sm font-bold cursor-pointer">&times;</button>
+            </div>
+
             <div>
-                <input type="search" id="kbCari" placeholder="Cari nama berkas..." oninput="kbFilter()">
-                <select id="kbUnit" onchange="kbFilter()">
-                    <option value="">Semua Unit</option>
-                    @foreach($units as $key => $label)
+                <label for="fNama" class="block text-xs font-bold text-slate-700 mb-1">Nama berkas</label>
+                <input type="text" name="document_name" id="fNama" maxlength="255" required
+                    class="w-full rounded-xl border border-simincas-mist px-3.5 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-simincas-leaf/40">
+            </div>
+
+            <div>
+                <label for="fUnit" class="block text-xs font-bold text-slate-700 mb-1">Jenis unit</label>
+                <select name="unit_type" id="fUnit"
+                    class="w-full rounded-xl border border-simincas-mist px-3.5 py-2 text-sm text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-simincas-leaf/40">
+                    @foreach ($units as $key => $label)
                         <option value="{{ $key }}">{{ $label }}</option>
                     @endforeach
                 </select>
             </div>
-        </div>
-        <div class="scroll">
-            <table>
-                <thead><tr><th>Nama Berkas</th><th>Jenis Unit</th><th>Kategori</th><th class="aksi">Aksi</th></tr></thead>
-                @foreach($units as $key => $label)
-    @php($items = $berkas->where('unit_type', $key))
-    <tbody class="grup" data-unit="{{ $key }}">
-        <tr>
-            <th colspan="4" style="background:#ecfdf5;color:#0f766e;font-size:12px">
-                {{ $label }} ({{ $items->count() }} berkas)
-            </th>
-        </tr>
-        @forelse($items as $item)
-            <tr class="data" data-nama="{{ $item->document_name }}">
-                <td>{{ $item->document_name }}</td>
-                <td>{{ $label }}</td>
-                <td><span class="badge {{ $item->is_mandatory ? '' : 'opsi' }}">{{ $item->is_mandatory ? 'Wajib' : 'Pendukung' }}</span></td>
-                <td class="aksi">
-                    <button type="button" class="link" onclick="kbForm(this)"
-                        data-url="{{ route('super-admin.berkas.update', $item) }}"
-                        data-nama="{{ $item->document_name }}"
-                        data-unit="{{ $item->unit_type }}"
-                        data-wajib="{{ $item->is_mandatory ? 1 : 0 }}">Edit</button>
-                    <form method="POST" action="{{ route('super-admin.berkas.destroy', $item) }}" onsubmit="return confirm('Hapus berkas ini?')">
-                        @csrf
-                        @method('DELETE')
-                        <button type="submit" class="link del">Hapus</button>
-                    </form>
-                </td>
-            </tr>
-        @empty
-            <tr><td colspan="4">Belum ada berkas untuk {{ $label }}.</td></tr>
-        @endforelse
-    </tbody>
-@endforeach
-            </table>
-        </div>
-    </div>
-</div>
 
-<dialog class="kb-modal" id="kbModal">
-    <form method="POST" id="kbFormEl">
-        @csrf
-        <input type="hidden" name="_method" id="fMethod" value="POST">
-        <b id="kbJudul">Tambah Berkas</b>
-        <label>Nama berkas <input type="text" name="document_name" id="fNama" maxlength="255" required></label>
-        <label>Jenis unit
-            <select name="unit_type" id="fUnit">
-                @foreach($units as $key => $label)
-                    <option value="{{ $key }}">{{ $label }}</option>
-                @endforeach
-            </select>
-        </label>
-        <label>Kategori
-            <select name="is_mandatory" id="fWajib">
-                <option value="1">Wajib</option>
-                <option value="0">Pendukung</option>
-            </select>
-        </label>
-        <div style="margin-top:16px;text-align:right">
-            <button type="button" class="btn" onclick="kbModal.close()">Batal</button>
-            <button type="submit" class="btn pri">Simpan</button>
-        </div>
-    </form>
-</dialog>
+            <div>
+                <label for="fWajib" class="block text-xs font-bold text-slate-700 mb-1">Kategori</label>
+                <select name="is_mandatory" id="fWajib"
+                    class="w-full rounded-xl border border-simincas-mist px-3.5 py-2 text-sm text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-simincas-leaf/40">
+                    <option value="1">Wajib</option>
+                    <option value="0">Pendukung</option>
+                </select>
+            </div>
 
-<script>
-const kbEl = id => document.getElementById(id);
+            <div class="pt-2 flex items-center justify-end gap-2">
+                <button type="button" onclick="kbModal.close()"
+                    class="px-4 py-2 rounded-xl border border-simincas-mist text-xs font-bold text-slate-700 hover:bg-simincas-mist/40 transition cursor-pointer">
+                    Batal
+                </button>
+                <button type="submit"
+                    class="px-4 py-2 rounded-xl bg-simincas-forest hover:bg-[#37633D] text-white text-xs font-bold transition cursor-pointer">
+                    Simpan
+                </button>
+            </div>
+        </form>
+    </dialog>
 
-function kbFilter() {
-    const cari = kbEl('kbCari').value.trim().toLowerCase();
-    const unit = kbEl('kbUnit').value;
+    <script>
+        const kbEl = id => document.getElementById(id);
 
-    document.querySelectorAll('.kb tbody.grup').forEach(grup => {
-        let cocok = 0;
-        grup.querySelectorAll('tr.data').forEach(tr => {
-            tr.hidden = !tr.dataset.nama.toLowerCase().includes(cari);
-            if (!tr.hidden) cocok++;
-        });
-        grup.hidden = (unit && grup.dataset.unit !== unit) || (cari !== '' && cocok === 0);
-    });
-}
+        function kbFilter() {
+            const cari = kbEl('kbCari').value.trim().toLowerCase();
+            const unit = kbEl('kbUnit').value;
 
-function kbForm(btn) {
-    const d = btn.dataset;
-    const edit = d.nama !== undefined;
-    kbEl('kbFormEl').action = d.url;
-    kbEl('fMethod').value = edit ? 'PUT' : 'POST';
-    kbEl('kbJudul').textContent = edit ? 'Edit Berkas' : 'Tambah Berkas';
-    kbEl('fNama').value = d.nama || '';
-    kbEl('fUnit').value = d.unit || 'rawat_jalan';
-    kbEl('fWajib').value = d.wajib || '1';
-    kbEl('kbModal').showModal();
-}
-</script>
+            document.querySelectorAll('.kb tbody.grup').forEach(grup => {
+                let cocok = 0;
+                grup.querySelectorAll('tr.data').forEach(tr => {
+                    tr.hidden = !tr.dataset.nama.toLowerCase().includes(cari);
+                    if (!tr.hidden) cocok++;
+                });
+                grup.hidden = (unit && grup.dataset.unit !== unit) || (cari !== '' && cocok === 0);
+            });
+        }
+
+        function kbForm(btn) {
+            const d = btn.dataset;
+            const edit = d.nama !== undefined;
+            kbEl('kbFormEl').action = d.url;
+            kbEl('fMethod').value = edit ? 'PUT' : 'POST';
+            kbEl('kbJudul').textContent = edit ? 'Edit Berkas' : 'Tambah Berkas';
+            kbEl('fNama').value = d.nama || '';
+            kbEl('fUnit').value = d.unit || 'rawat_jalan';
+            kbEl('fWajib').value = d.wajib || '1';
+            kbModal.showModal();
+        }
+    </script>
 @endsection
