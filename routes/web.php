@@ -30,6 +30,10 @@ Route::middleware(['auth', 'role:super_admin'])
             ->name('dashboard');
 
         Route::get('/akun', [DashboardController::class, 'akun'])->name('akun.index');
+        Route::post('/akun', [DashboardController::class, 'akunStore'])->name('akun.store');
+        Route::put('/akun/{user}', [DashboardController::class, 'akunUpdate'])->name('akun.update');
+        Route::patch('/akun/{user}/toggle', [DashboardController::class, 'akunToggle'])->name('akun.toggle');
+        Route::delete('/akun/{user}', [DashboardController::class, 'akunDestroy'])->name('akun.destroy');
         Route::get('/laporan', [DashboardController::class, 'laporan'])->name('laporan.index');
 Route::get('/audit', [DashboardController::class, 'audit'])->name('audit.index');
 
