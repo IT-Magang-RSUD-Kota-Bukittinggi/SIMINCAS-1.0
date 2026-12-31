@@ -1,7 +1,12 @@
 @extends('layouts.app')
 
-@section('title', 'Dashboard Super Admin — SIMINCAS')
-@section('page-title', 'Dashboard Super Admin')
+@php
+    $isCasemixDash = ($role ?? '') === 'admin_casemix';
+    $dashRoleTitle = $isCasemixDash ? 'Admin Casemix' : 'Super Admin';
+@endphp
+@section('title', 'Dashboard ' . $dashRoleTitle . ' — SIMINCAS')
+@section('page-title', 'Dashboard ' . $dashRoleTitle)
+
 
 @section('content')
     <div class="space-y-6">
@@ -11,10 +16,10 @@
             <div class="min-w-0">
                 <span
                     class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-simincas-mist text-simincas-forest">
-                    Super Admin
+                    {{ $dashRoleTitle }}
                 </span>
                 <h2 class="text-2xl sm:text-[26px] font-extrabold tracking-tight mt-2">
-                    Selamat Datang, {{ $userName }}
+                    Selamat Datang, {{ $userName ?? (auth()->user()->full_name ?? (auth()->user()->name ?? 'Admin')) }}
                 </h2>
                 <p class="text-sm text-simincas-mist mt-1">
                     Sistem Monitoring &amp; Pengumpulan Berkas Casemix RSUD Kota Bukittinggi

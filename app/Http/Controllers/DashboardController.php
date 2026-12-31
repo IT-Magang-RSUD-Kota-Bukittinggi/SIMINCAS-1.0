@@ -20,7 +20,7 @@ class DashboardController extends Controller
             'unit_issue' => 0,
         ];
 
-        if (! Schema::hasTable('claim_files')) {
+        if (!Schema::hasTable('claim_files')) {
             return $counts;
         }
 
@@ -28,9 +28,15 @@ class DashboardController extends Controller
         $cfStatusNormExpr = "LOWER(REPLACE(REPLACE(TRIM(cf.status), '-', '_'), ' ', '_'))";
         $unverifiedStatuses = ['terverifikasi', 'verified'];
 
-        $counts['unit_issue'] = DB::table('claim_files')
-            ->whereNotIn(DB::raw($statusNormExpr), $unverifiedStatuses)
-            ->count();
+        $issueQuery = DB::table('claim_files')
+            ->whereNotIn(DB::raw($statusNormExpr), $unverifiedStatuses);
+
+        $user = auth()->user();
+        if ($user && ($user->role_name ?? '') === 'admin_unit' && isset($user->unit_id)) {
+            $issueQuery->where('unit_id', $user->unit_id);
+        }
+
+        $counts['unit_issue'] = $issueQuery->count();
 
         if (Schema::hasTable('units') && Schema::hasColumn('claim_files', 'unit_id')) {
             $typeCol = Schema::hasColumn('units', 'unit_type')
@@ -60,6 +66,7 @@ class DashboardController extends Controller
 
         return $counts;
     }
+    
     public function superAdmin(Request $request)
     {
         $user = $request->user();
@@ -391,7 +398,7 @@ class DashboardController extends Controller
                 if ($d === '') {
                     continue;
                 }
-                if (! isset($calendarVisits[$d])) {
+                if (!isset($calendarVisits[$d])) {
                     $calendarVisits[$d] = ['total' => 0, 'issue' => 0];
                 }
                 $calendarVisits[$d]['total']++;
@@ -430,6 +437,10 @@ class DashboardController extends Controller
                         'cf.service_date',
                         'cf.status',
                         'cf.general_note',
+                        'cf.received_at',
+                        'cf.submitted_at',
+                        'cf.verified_at',
+                        DB::raw($typeCol ? "{$typeCol} as unit_type" : "'rawat_jalan' as unit_type"),
                         DB::raw($nameCol . ' as unit_name'),
                         DB::raw('COUNT(cfc.checklist_item_id) as checklist_total'),
                         DB::raw('SUM(CASE WHEN cfc.is_checked = 1 THEN 1 ELSE 0 END) as checklist_done'),
@@ -444,10 +455,20 @@ class DashboardController extends Controller
                         'cf.service_date',
                         'cf.status',
                         'cf.general_note',
+                        'cf.received_at',
+                        'cf.submitted_at',
+                        'cf.verified_at',
                         DB::raw($nameCol)
                     );
+                if ($typeCol) {
+                    $filteredQuery->groupBy(DB::raw($typeCol));
+                }
             } else {
-                $filteredQuery->select(['cf.*', DB::raw($nameCol . ' as unit_name')]);
+                $filteredQuery->select([
+                    'cf.*',
+                    DB::raw($typeCol ? "{$typeCol} as unit_type" : "'rawat_jalan' as unit_type"),
+                    DB::raw($nameCol . ' as unit_name'),
+                ]);
             }
 
             $claims = $filteredQuery
@@ -484,12 +505,12 @@ class DashboardController extends Controller
             $inMonth = $cursor->month === $monthStart->month;
             $hasTotal = $total > 0;
             $hasIssue = $issueCount > 0;
-            $allVerified = $hasTotal && ! $hasIssue;
+            $allVerified = $hasTotal && !$hasIssue;
 
             if ($isSelected) {
                 $boxClass = 'bg-simincas-forest text-white border-simincas-forest ring-2 ring-simincas-sprout';
                 $boxStyle = '';
-            } elseif (! $inMonth) {
+            } elseif (!$inMonth) {
                 $boxClass = 'bg-slate-50/70 border-slate-100 text-slate-300';
                 $boxStyle = '';
             } elseif ($hasIssue) {
@@ -565,6 +586,7 @@ class DashboardController extends Controller
             }
         }
 
+
         $userRoleRaw = $request->user()?->role_name ?? $request->user()?->role;
         $userRoleVal = strtolower(trim((string) ($userRoleRaw instanceof \BackedEnum ? $userRoleRaw->value : $userRoleRaw)));
         $isCasemixUser = in_array($userRoleVal, ['admin_casemix', 'casemix'], true)
@@ -595,10 +617,91 @@ class DashboardController extends Controller
             ];
         }, $tabDefs);
 
-        $claimRows = $claims->map(function ($claim) use ($categoryLabel) {
+        // Muat item checklist riil & master wajib agar modal Pemeriksaan / Rincian sinkron dengan DB
+        $claimIds = $claims->pluck('claim_files_id')->filter()->all();
+        $checklistsByClaim = collect();
+        if (! empty($claimIds) && Schema::hasTable('claim_file_checklists')) {
+            $checklistsByClaim = DB::table('claim_file_checklists')
+                ->whereIn('claim_files_id', $claimIds)
+                ->orderBy('checklist_item_id')
+                ->get()
+                ->groupBy('claim_files_id');
+        }
+
+        $masterMandatoryByType = collect();
+        if (Schema::hasTable('master_checklists')) {
+            $masterMandatoryByType = DB::table('master_checklists')
+                ->where('is_active', true)
+                ->where('is_mandatory', true)
+                ->orderBy('checklist_id')
+                ->get()
+                ->groupBy('unit_type');
+        }
+
+        $verifyRouteName = Route::has("{$tabPrefix}.unit.verify")
+            ? "{$tabPrefix}.unit.verify"
+            : (Route::has('super-admin.unit.verify') ? 'super-admin.unit.verify' : null);
+
+        $claimRows = $claims->map(function ($claim) use ($categoryLabel, $checklistsByClaim, $masterMandatoryByType, $verifyRouteName) {
             $statusKey = ClaimStatus::normalize($claim->status ?? 'belum_lengkap');
             $isVerified = $statusKey === 'terverifikasi';
-            $payload = ClaimStatus::buildModalPayload($claim, $categoryLabel, $statusKey);
+
+            $unitType = (string) ($claim->unit_type ?? 'rawat_jalan');
+            $existingItems = $checklistsByClaim->get($claim->claim_files_id, collect());
+            $existingByMaster = $existingItems->whereNotNull('checklist_id')->keyBy('checklist_id');
+
+            $mandatoryDocs = $masterMandatoryByType->get($unitType, collect())
+                ->merge($masterMandatoryByType->get('all', collect()));
+
+            $modalItems = [];
+            $seenMasterIds = [];
+
+            foreach ($mandatoryDocs as $doc) {
+                $seenMasterIds[] = $doc->checklist_id;
+                $existing = $existingByMaster->get($doc->checklist_id);
+                $modalItems[] = [
+                    'checklist_item_id' => $existing?->checklist_item_id,
+                    'checklist_id' => $doc->checklist_id,
+                    'name' => $existing?->document_name ?? $doc->document_name,
+                    'checked' => (bool) ($existing?->is_checked ?? false),
+                    'note' => (string) ($existing?->missing_reason ?? ''),
+                ];
+            }
+
+            foreach ($existingItems as $item) {
+                if ($item->checklist_id && in_array($item->checklist_id, $seenMasterIds, true)) {
+                    continue;
+                }
+                $modalItems[] = [
+                    'checklist_item_id' => $item->checklist_item_id,
+                    'checklist_id' => $item->checklist_id,
+                    'name' => $item->document_name,
+                    'checked' => (bool) $item->is_checked,
+                    'note' => (string) ($item->missing_reason ?? ''),
+                ];
+            }
+
+            $receivedAt = $claim->received_at ?? null;
+            $receivedLabel = $receivedAt
+                ? 'Diterima pada ' . Carbon::parse($receivedAt)->timezone('Asia/Jakarta')->format('d/m/Y H:i') . ' WIB'
+                : 'Belum dicatat penerimaannya';
+
+            $actionUrl = $verifyRouteName ? route($verifyRouteName, $claim->claim_files_id) : '#';
+
+            $payload = ClaimStatus::buildModalPayload(
+                $claim,
+                $categoryLabel,
+                $statusKey,
+                $modalItems,
+                $actionUrl,
+                $receivedLabel,
+                $receivedAt !== null
+            );
+
+            $done = collect($modalItems)->where('checked', true)->count();
+            $total = count($modalItems);
+            $payload['checklist_done'] = $done;
+            $payload['checklist_total'] = $total;
 
             return [
                 'raw' => $claim,
@@ -606,8 +709,8 @@ class DashboardController extends Controller
                 'is_verified' => $isVerified,
                 'badge_label' => ClaimStatus::label($statusKey, $claim->status ?? null),
                 'badge_class' => ClaimStatus::badgeClass($isVerified),
-                'checklist_done' => (int) ($claim->checklist_done ?? 0),
-                'checklist_total' => (int) ($claim->checklist_total ?? 0),
+                'checklist_done' => $done,
+                'checklist_total' => $total,
                 'payload_json' => json_encode($payload, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP),
             ];
         })->values();
@@ -708,13 +811,13 @@ class DashboardController extends Controller
         if (Schema::hasTable('claim_files')) {
             $summary['total_pasien'] = DB::table('claim_files')->count();
             $summary['terkumpul'] = DB::table('claim_files')
-                ->whereIn('status', ['Terkumpul', 'Terverifikasi'])
+                ->whereIn('status', ['terkumpul', 'terverifikasi'])
                 ->count();
             $summary['belum_lengkap'] = DB::table('claim_files')
-                ->whereIn('status', ['Menunggu SEP', 'Belum Lengkap', 'Perlu Revisi'])
+                ->whereIn('status', ['menunggu_sep', 'belum_lengkap', 'perlu_revisi'])
                 ->count();
             $summary['belum_diserahkan'] = DB::table('claim_files')
-                ->where('status', 'Siap Kumpul')
+                ->where('status', 'belum_lengkap')
                 ->count();
 
             $hasUnits = Schema::hasTable('units');
@@ -726,11 +829,6 @@ class DashboardController extends Controller
             if ($hasUnits) {
                 $baseJoin->leftJoin('units as u', 'u.unit_id', '=', 'cf.unit_id');
             }
-
-
-            $routeUrl = Route::has('casemix.unit.index')
-                ? route('casemix.unit.index')
-                : (Route::has('super-admin.unit.index') ? route('super-admin.unit.index') : '#');
 
             $activities = (clone $baseJoin)
                 ->select([
@@ -746,12 +844,16 @@ class DashboardController extends Controller
                 ->orderByDesc('cf.claim_files_id')
                 ->limit(5)
                 ->get()
-                ->map(function ($row) use ($routeUrl) {
+                ->map(function ($row) {
                     $unit = $row->unit_name ?? '-';
                     $nama = $row->patient_name ?? '-';
                     $rm = $row->no_rm ?? '-';
                     $tanggal = $row->service_date ? substr((string) $row->service_date, 0, 10) : '-';
-                    $status = $row->status ?? 'Belum Lengkap';
+                    $statusKey = ClaimStatus::normalize($row->status ?? 'belum_lengkap');
+                    $status = ClaimStatus::label($statusKey, $row->status ?? null);
+                    $url = Route::has('casemix.unit.index')
+                        ? route('casemix.unit.index', ['q' => $rm !== '-' ? $rm : null])
+                        : (Route::has('super-admin.unit.index') ? route('super-admin.unit.index', ['q' => $rm !== '-' ? $rm : null]) : '#');
 
                     return [
                         'title' => "{$unit} — {$nama} ({$status})",
@@ -761,13 +863,14 @@ class DashboardController extends Controller
                         'rm' => $rm,
                         'tanggal' => $tanggal,
                         'status' => $status,
-                        'url' => $routeUrl,
+                        'status_key' => $statusKey,
+                        'url' => $url,
                     ];
                 })
                 ->toArray();
 
-            $feedbacks = (clone $baseJoin)
-                ->whereIn('cf.status', ['Menunggu SEP', 'Belum Lengkap', 'Perlu Revisi'])
+            $casemixFeedbackQuery = (clone $baseJoin)
+                ->whereIn('cf.status', ['menunggu_sep', 'belum_lengkap', 'perlu_revisi'])
                 ->select([
                     'cf.claim_files_id',
                     'cf.patient_name',
@@ -776,26 +879,49 @@ class DashboardController extends Controller
                     'cf.status',
                     'cf.general_note',
                     DB::raw($unitNameExpr . ' as unit_name'),
-                ])
+                ]);
+
+            if (Schema::hasTable('claim_feedbacks')) {
+                $latestFeedbackSub = DB::table('claim_feedbacks as fb1')
+                    ->select('fb1.claim_files_id', 'fb1.message')
+                    ->whereRaw('fb1.feedback_id = (
+                        SELECT MAX(fb2.feedback_id)
+                        FROM claim_feedbacks fb2
+                        WHERE fb2.claim_files_id = fb1.claim_files_id
+                    )');
+
+                $casemixFeedbackQuery
+                    ->leftJoinSub($latestFeedbackSub, 'lfb', 'lfb.claim_files_id', '=', 'cf.claim_files_id')
+                    ->addSelect('lfb.message as feedback_message');
+            }
+
+            $feedbacks = $casemixFeedbackQuery
                 ->orderByDesc('cf.updated_at')
                 ->orderByDesc('cf.claim_files_id')
                 ->limit(10)
                 ->get()
-                ->map(function ($row) use ($routeUrl) {
-                    $status = $row->status ?? 'Perlu Revisi';
-                    $pesan = $row->general_note
-                        ?? ($status === 'Menunggu SEP'
+                ->map(function ($row) {
+                    $statusKey = ClaimStatus::normalize($row->status ?? 'perlu_revisi');
+                    $status = ClaimStatus::label($statusKey, $row->status ?? null);
+                    $rm = $row->no_rm ?? '-';
+                    $pesan = $row->feedback_message
+                        ?? $row->general_note
+                        ?? ($statusKey === 'menunggu_sep'
                             ? 'Nomor SEP belum diisi.'
                             : 'Masih terdapat dokumen yang perlu dilengkapi.');
+                    $url = Route::has('casemix.unit.index')
+                        ? route('casemix.unit.index', ['q' => $rm !== '-' ? $rm : null])
+                        : (Route::has('super-admin.unit.index') ? route('super-admin.unit.index', ['q' => $rm !== '-' ? $rm : null]) : '#');
 
                     return [
                         'nama' => $row->patient_name ?? '-',
-                        'rm' => $row->no_rm ?? '-',
+                        'rm' => $rm,
                         'unit' => $row->unit_name ?? '-',
                         'status' => $status,
+                        'status_key' => $statusKey,
                         'tanggal' => $row->service_date ? substr((string) $row->service_date, 0, 10) : '-',
                         'pesan' => $pesan,
-                        'url' => $routeUrl,
+                        'url' => $url,
                     ];
                 })
                 ->toArray();
@@ -818,6 +944,7 @@ class DashboardController extends Controller
     {
         $user = $request->user();
         $unitClaims = collect();
+        $feedbacks = [];
         $summary = [
             'total_pasien' => 0,
             'terkumpul' => 0,
@@ -826,22 +953,83 @@ class DashboardController extends Controller
         ];
 
         if (Schema::hasTable('claim_files')) {
-            $query = DB::table('claim_files');
+            $query = DB::table('claim_files as cf');
 
             if (isset($user->unit_id)) {
-                $query->where('unit_id', $user->unit_id);
+                $query->where('cf.unit_id', $user->unit_id);
             }
 
             $unitClaims = (clone $query)
-                ->orderByDesc('service_date')
-                ->orderByDesc('claim_files_id')
+                ->orderByDesc('cf.service_date')
+                ->orderByDesc('cf.claim_files_id')
                 ->limit(100)
-                ->get();
+                ->get()
+                ->map(function ($row) {
+                    $statusKey = ClaimStatus::normalize($row->status ?? 'belum_lengkap');
+                    $row->status_key = $statusKey;
+                    $row->status_label = ClaimStatus::label($statusKey, $row->status ?? null);
+                    return $row;
+                });
 
             $summary['total_pasien'] = (clone $query)->count();
-            $summary['terkumpul'] = (clone $query)->whereIn('status', ['Terkumpul', 'Terverifikasi'])->count();
-            $summary['belum_lengkap'] = (clone $query)->whereIn('status', ['Menunggu SEP', 'Belum Lengkap', 'Perlu Revisi'])->count();
-            $summary['belum_diserahkan'] = (clone $query)->where('status', 'Siap Kumpul')->count();
+            $summary['terkumpul'] = (clone $query)->whereIn('cf.status', ['terkumpul', 'terverifikasi'])->count();
+            $summary['belum_lengkap'] = (clone $query)->whereIn('cf.status', ['menunggu_sep', 'belum_lengkap', 'perlu_revisi'])->count();
+            $summary['belum_diserahkan'] = (clone $query)->where('cf.status', 'belum_lengkap')->count();
+
+            $fbQuery = (clone $query)
+                ->whereIn('cf.status', ['perlu_revisi', 'menunggu_sep', 'belum_lengkap'])
+                ->select([
+                    'cf.claim_files_id',
+                    'cf.patient_name',
+                    'cf.no_rm',
+                    'cf.service_date',
+                    'cf.status',
+                    'cf.general_note',
+                ]);
+
+            if (Schema::hasTable('claim_feedbacks')) {
+                $latestFeedbackSub = DB::table('claim_feedbacks as fb1')
+                    ->select('fb1.claim_files_id', 'fb1.message')
+                    ->whereRaw('fb1.feedback_id = (
+                        SELECT MAX(fb2.feedback_id)
+                        FROM claim_feedbacks fb2
+                        WHERE fb2.claim_files_id = fb1.claim_files_id
+                    )');
+
+                $fbQuery
+                    ->leftJoinSub($latestFeedbackSub, 'lfb', 'lfb.claim_files_id', '=', 'cf.claim_files_id')
+                    ->addSelect('lfb.message as feedback_message');
+            }
+
+            $feedbacks = $fbQuery
+                ->orderByRaw("CASE WHEN cf.status = 'perlu_revisi' THEN 0 ELSE 1 END")
+                ->orderByDesc('cf.updated_at')
+                ->orderByDesc('cf.claim_files_id')
+                ->limit(10)
+                ->get()
+                ->map(function ($row) {
+                    $statusKey = ClaimStatus::normalize($row->status ?? 'belum_lengkap');
+                    $statusLabel = ClaimStatus::label($statusKey, $row->status ?? null);
+                    $pesan = $row->feedback_message
+                        ?? $row->general_note
+                        ?? ($statusKey === 'menunggu_sep'
+                            ? 'Nomor SEP wajib diisi sebelum berkas dapat dikumpulkan.'
+                            : 'Mohon lengkapi dokumen checklist sebelum dikumpulkan ke Casemix.');
+
+                    return [
+                        'id' => $row->claim_files_id,
+                        'nama' => $row->patient_name ?? '-',
+                        'rm' => $row->no_rm ?? '-',
+                        'status' => $statusLabel,
+                        'status_key' => $statusKey,
+                        'tanggal' => $row->service_date ? substr((string) $row->service_date, 0, 10) : '-',
+                        'pesan' => $pesan,
+                        'url' => Route::has('unit.berkas.index')
+                            ? route('unit.berkas.index', ['claim' => $row->claim_files_id])
+                            : '#',
+                    ];
+                })
+                ->toArray();
         }
 
         return view('dashboards.unit', [
@@ -850,7 +1038,7 @@ class DashboardController extends Controller
             'summary' => $summary,
             'unitClaims' => $unitClaims,
             'activities' => [],
-            'feedbacks' => [],
+            'feedbacks' => $feedbacks,
         ]);
     }
 }

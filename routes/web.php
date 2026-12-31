@@ -1,11 +1,14 @@
 <?php
 
+use App\Http\Controllers\ClaimVerificationController;
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\ProfileController;
+use App\Http\Controllers\UnitBerkasController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', function () {
-    if (! auth()->check()) {
+    if (!auth()->check()) {
         return redirect()->route('login');
     }
 
@@ -43,6 +46,8 @@ Route::middleware(['auth', 'role:super_admin'])
             Route::get('/igd', [DashboardController::class, 'unitCategory'])
                 ->defaults('category', 'IGD')
                 ->name('igd');
+            Route::post('/claims/{claimFile}/verify', [ClaimVerificationController::class, 'verify'])
+                ->name('verify');
         });
     });
 
@@ -69,6 +74,8 @@ Route::middleware(['auth', 'role:admin_casemix'])
             Route::get('/igd', [DashboardController::class, 'unitCategory'])
                 ->defaults('category', 'IGD')
                 ->name('igd');
+            Route::post('/claims/{claimFile}/verify', [ClaimVerificationController::class, 'verify'])
+                ->name('verify');
         });
     });
 
@@ -78,6 +85,16 @@ Route::middleware(['auth', 'role:admin_unit'])
     ->group(function () {
         Route::get('/dashboard', [DashboardController::class, 'unit'])
             ->name('dashboard');
+
+        Route::prefix('berkas')->name('berkas.')->group(function () {
+            Route::get('/', [UnitBerkasController::class, 'index'])->name('index');
+            Route::patch('/{claimFile}/sep', [UnitBerkasController::class, 'updateSep'])->name('sep');
+            Route::patch('/{claimFile}/checklist', [UnitBerkasController::class, 'updateChecklistItem'])->name('checklist');
+            Route::post('/{claimFile}/check-all', [UnitBerkasController::class, 'checkAll'])->name('check-all');
+            Route::post('/{claimFile}/documents', [UnitBerkasController::class, 'addDocuments'])->name('documents');
+            Route::delete('/{claimFile}/documents/{checklistItem}', [UnitBerkasController::class, 'removeDocument'])->name('documents.destroy');
+            Route::post('/{claimFile}/submit', [UnitBerkasController::class, 'submit'])->name('submit');
+        });
     });
 
 Route::middleware('auth')->group(function () {
@@ -85,6 +102,12 @@ Route::middleware('auth')->group(function () {
     Route::put('/profile', [ProfileController::class, 'update'])->name('profile.update');
     Route::put('/profile/password', [ProfileController::class, 'updatePassword'])->name('profile.password');
     Route::delete('/profile', [ProfileController::class, 'destroy'])->name('profile.destroy');
+
+    Route::prefix('notifications')->name('notifications.')->group(function () {
+        Route::get('/', [NotificationController::class, 'index'])->name('index');
+        Route::post('/read-all', [NotificationController::class, 'markAllRead'])->name('read-all');
+        Route::post('/{notification}/read', [NotificationController::class, 'markRead'])->name('read');
+    });
 });
 
 require __DIR__ . '/auth.php';
