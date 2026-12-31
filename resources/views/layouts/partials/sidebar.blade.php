@@ -88,9 +88,9 @@
             'icon' => 'users',
         ];
         $otherMenus[] = [
-            'label' => 'Log Audit',
-            'route' => $resolveRoute('audit.index'),
-            'patterns' => ['super-admin.audit.*'],
+            'label' => 'Audit Log',
+            'route' => $resolveRoute('audit-log'),
+            'patterns' => ['super-admin.audit-log', 'super-admin.audit.*'],
             'icon' => 'clipboard',
         ];
     }

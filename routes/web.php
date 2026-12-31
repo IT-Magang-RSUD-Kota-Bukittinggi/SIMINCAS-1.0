@@ -1,11 +1,13 @@
 <?php
 
+use App\Http\Controllers\AuditLogController;
+use App\Http\Controllers\BerkasController;
 use App\Http\Controllers\ClaimVerificationController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\ProfileController;
+use App\Http\Controllers\ReportController;
 use App\Http\Controllers\UnitBerkasController;
-use App\Http\Controllers\BerkasController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', function () {
@@ -34,14 +36,22 @@ Route::middleware(['auth', 'role:super_admin'])
         Route::put('/akun/{user}', [DashboardController::class, 'akunUpdate'])->name('akun.update');
         Route::patch('/akun/{user}/toggle', [DashboardController::class, 'akunToggle'])->name('akun.toggle');
         Route::delete('/akun/{user}', [DashboardController::class, 'akunDestroy'])->name('akun.destroy');
-        Route::get('/laporan', [DashboardController::class, 'laporan'])->name('laporan.index');
-Route::get('/audit', [DashboardController::class, 'audit'])->name('audit.index');
+
+        Route::prefix('laporan')->name('laporan.')->controller(ReportController::class)->group(function () {
+            Route::get('/', 'index')->name('index');
+            Route::get('/unit', 'perUnit')->name('unit');
+            Route::get('/unit/{unit}', 'detailUnit')->whereNumber('unit')->name('detail-unit');
+            Route::get('/kunjungan', 'perKunjungan')->name('kunjungan');
+            Route::get('/export', 'export')->name('export');
+        });
 
         // Kelola Data Berkas (CRUD)
         Route::get('/berkas', [BerkasController::class, 'index'])->name('berkas.index');
         Route::post('/berkas', [BerkasController::class, 'store'])->name('berkas.store');
         Route::put('/berkas/{masterChecklist}', [BerkasController::class, 'update'])->name('berkas.update');
         Route::delete('/berkas/{masterChecklist}', [BerkasController::class, 'destroy'])->name('berkas.destroy');
+
+        Route::get('/audit-log', [AuditLogController::class, 'index'])->name('audit-log');
 
         Route::prefix('unit')->name('unit.')->group(function () {
             Route::get('/', [DashboardController::class, 'unitCategory'])
