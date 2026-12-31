@@ -22,16 +22,25 @@
             </div>
 
             <div
-                class="rounded-xl bg-black/15 border border-white/15 px-4 py-3 text-left lg:text-right shrink-0 min-w-[240px]">
-                <div class="mt-1.5 flex items-center lg:justify-end gap-2">
+                class="relative w-full sm:w-auto lg:min-w-[320px] rounded-2xl bg-gradient-to-br from-rose-700 via-rose-600 to-red-600 border border-rose-300/50 px-5 py-4 text-center lg:text-right shrink-0 shadow-lg shadow-rose-950/30 ring-2 ring-rose-400/40">
+                <div class="flex flex-col lg:flex-row items-center lg:justify-end gap-2 lg:gap-3">
+                    <div class="flex items-center justify-center gap-2 shrink-0">
+                        <span class="relative flex h-2.5 w-2.5">
+                            <span
+                                class="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-200 opacity-75"></span>
+                            <span class="relative inline-flex rounded-full h-2.5 w-2.5 bg-amber-300"></span>
+                        </span>
+                        <span
+                            class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-amber-300 text-rose-950 shadow-xs whitespace-nowrap"
+                            x-text="statusLabel"></span>
+                    </div>
+
                     <span
-                        class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wide"
-                        :class="badgeClass" x-text="statusLabel"></span>
-                    <span class="font-mono text-sm font-extrabold tracking-tight text-white tabular-nums"
+                        class="font-mono text-2xl sm:text-3xl font-black tracking-tight text-white tabular-nums drop-shadow-xs whitespace-nowrap"
                         x-text="countdownText"></span>
                 </div>
 
-                <div class="text-[11px] text-simincas-mist/90 mt-1">
+                <div class="text-xs font-semibold text-rose-100 mt-1.5">
                     Batas pengumpulan: {{ $deadlineLabel }}
                 </div>
             </div>
@@ -40,7 +49,7 @@
         {{-- 2. Pemberitahuan & Umpan Balik Casemix --}}
         <section class="bg-white rounded-2xl border border-rose-200/80 shadow-sm overflow-hidden">
             <div
-                class="px-5 py-4 bg-rose-50/70 border-b border-rose-200/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                class="sticky top-0 z-10 px-5 py-4 bg-rose-50/95 backdrop-blur-xs border-b border-rose-200/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div class="flex items-center gap-3">
                     <span class="w-9 h-9 rounded-xl bg-rose-100 text-rose-600 flex items-center justify-center shrink-0">
                         <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
@@ -59,7 +68,7 @@
                 </span>
             </div>
 
-            <div class="divide-y divide-slate-100">
+            <div class="max-h-[420px] sm:max-h-[480px] overflow-y-auto divide-y divide-slate-100 overscroll-contain">
                 @forelse ($feedbackItems as $fb)
                     <div
                         class="px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-slate-50/70 transition">
@@ -109,10 +118,18 @@
 
             <div class="space-y-4">
                 @forelse ($activityItems as $item)
+                    @php
+                        $isVerified =
+                            !empty($item['is_verified']) ||
+                            strtolower(trim((string) ($item['status'] ?? ''))) === 'terverifikasi';
+                        $dotColorClass = $isVerified
+                            ? 'bg-simincas-leaf ring-simincas-mist'
+                            : 'bg-rose-600 ring-rose-100';
+                    @endphp
                     <div
                         class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3.5 border-b border-simincas-mist/70 last:border-0 last:pb-0">
                         <div class="flex items-start gap-3">
-                            <span class="w-2.5 h-2.5 rounded-full {{ $item['dot_class'] }} mt-1.5 shrink-0 ring-4"></span>
+                            <span class="w-2.5 h-2.5 rounded-full {{ $dotColorClass }} mt-1.5 shrink-0 ring-4"></span>
                             <div>
                                 <p class="text-sm font-semibold text-slate-800">
                                     {{ $item['unit'] }} — {{ $item['nama'] }}
@@ -123,7 +140,7 @@
                                 </p>
                             </div>
                         </div>
-                        @if ($item['is_verified'])
+                        @if ($isVerified)
                             <button type="button"
                                 onclick="window.dispatchEvent(new CustomEvent('open-rincian-modal', { detail: {{ $item['payload_json'] }} }))"
                                 class="self-start sm:self-center text-xs font-bold text-simincas-forest hover:text-simincas-leaf hover:underline pl-6 sm:pl-0 cursor-pointer">

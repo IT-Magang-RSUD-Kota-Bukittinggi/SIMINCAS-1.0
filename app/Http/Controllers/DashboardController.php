@@ -141,17 +141,11 @@ class DashboardController extends Controller
                     $statusKey = \App\Support\ClaimStatus::normalize($row->status ?? 'belum_lengkap');
                     $status = \App\Support\ClaimStatus::label($statusKey, $row->status ?? null);
 
-                    $isRevision = $statusKey === 'perlu_revisi';
-                    $isIssue = in_array($statusKey, ['menunggu_sep', 'belum_lengkap', 'perlu_revisi'], true);
-                    $dotClass = $isRevision
-                        ? 'bg-rose-600 ring-rose-100'
-                        : ($isIssue ? 'bg-amber-500 ring-amber-100' : 'bg-simincas-leaf ring-simincas-mist');
-
-                    $itemUrl = ($baseUnitUrl !== '#' && $tanggal !== '')
-                        ? route('super-admin.unit.index', ['date' => $tanggal])
-                        : $baseUnitUrl;
-
                     $isVerified = $statusKey === 'terverifikasi';
+                    $dotClass = $isVerified
+                        ? 'bg-simincas-leaf ring-simincas-mist'
+                        : 'bg-rose-600 ring-rose-100';
+
                     $payload = \App\Support\ClaimStatus::buildModalPayload($row, $unit, $statusKey);
 
                     return [
@@ -159,8 +153,8 @@ class DashboardController extends Controller
                         'unit' => $unit,
                         'nama' => $nama,
                         'rm' => $rm,
-                        'tanggal' => $row->service_date ? substr((string) $row->service_date, 0, 10) : '-',
-                        'status' => \App\Support\ClaimStatus::label($statusKey, $row->status ?? null),
+                        'tanggal' => $tanggal !== '' ? $tanggal : '-',
+                        'status' => $status,
                         'dot_class' => $dotClass,
                         'is_verified' => $isVerified,
                         'payload_json' => json_encode($payload, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP),
@@ -459,11 +453,13 @@ class DashboardController extends Controller
             $claims = $filteredQuery
                 ->orderByDesc('cf.service_date')
                 ->orderByDesc('cf.claim_files_id')
-                ->limit(100)
-                ->get();
+                ->paginate(15)
+                ->withQueryString();
         }
 
-        $claimsByDate = $claims->groupBy(fn($item) => ClaimStatus::formatDate(data_get($item, 'service_date')));
+        $claimsByDate = $claims->getCollection()->groupBy(
+            fn($item) => ClaimStatus::formatDate(data_get($item, 'service_date'))
+        );
 
         $gridStart = $monthStart->copy()->startOfWeek(Carbon::SUNDAY);
         $gridEnd = $monthEnd->copy()->endOfWeek(Carbon::SATURDAY);

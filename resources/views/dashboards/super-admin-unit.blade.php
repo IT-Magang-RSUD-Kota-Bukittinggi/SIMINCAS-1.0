@@ -113,19 +113,30 @@
             </div>
 
             <div class="xl:col-span-5 bg-white rounded-2xl border border-simincas-mist shadow-sm p-5">
+
+                @php
+                    $unverifiedRows = collect($claimRows ?? [])->reject(function ($row) {
+                        $key = strtolower(trim((string) ($row['status_key'] ?? '')));
+                        if ($key === '') {
+                            $key = \App\Support\ClaimStatus::normalize(data_get($row, 'raw.status', ''));
+                        }
+                        return !empty($row['is_verified']) || $key === 'terverifikasi';
+                    });
+                @endphp
+
                 <div class="flex items-center justify-between gap-2 mb-3">
-                    <div>
+                    <div class="min-w-0">
                         <h3 class="text-sm font-bold text-simincas-forest">Daftar Berkas yang Belum Terverifikasi</h3>
                         <p class="text-xs text-slate-500">
                             {{ ($selectedDate ?? '') !== '' ? $selectedDate : 'Semua tanggal' }}</p>
                     </div>
-                    <span class="px-2.5 py-1 rounded-full text-xs font-bold bg-simincas-mist text-simincas-forest">
-                        {{ $claimRows->count() }} kunjungan
+                    <span class="inline-flex items-center px-3 py-1 rounded-full text-xs font-bold bg-simincas-mist text-simincas-forest whitespace-nowrap shrink-0">
+                        {{ $unverifiedRows->count() }} kunjungan
                     </span>
                 </div>
 
                 <div class="space-y-2.5 max-h-[430px] overflow-y-auto pr-1">
-                    @forelse ($claimRows as $row)
+                    @forelse ($unverifiedRows as $row)
                         @php $claim = $row['raw']; @endphp
                         <div class="rounded-xl border border-simincas-mist/80 p-3 hover:bg-simincas-mist/20 transition">
                             <div class="flex items-start justify-between gap-2">
@@ -142,7 +153,7 @@
                         </div>
                     @empty
                         <div class="py-10 text-center text-xs text-slate-400">
-                            Tidak ada kunjungan pada filter/tanggal ini.
+                            Semua berkas pada filter/tanggal ini sudah terverifikasi.
                         </div>
                     @endforelse
                 </div>
@@ -150,7 +161,7 @@
         </section>
 
         {{-- Filter & Tabel Pemeriksaan Berkas --}}
-        <section class="bg-white rounded-2xl border border-simincas-mist shadow-sm overflow-hidden">
+        <section id="tabel-berkas" class="scroll-mt-20 bg-white rounded-2xl border border-simincas-mist shadow-sm overflow-hidden">
             <div class="px-5 py-4 border-b border-simincas-mist flex flex-wrap items-center justify-between gap-3">
                 <div>
                     <h3 class="text-sm font-bold text-simincas-forest">Pemeriksaan Berkas — {{ $categoryLabel }}</h3>
@@ -250,7 +261,77 @@
                     </tbody>
                 </table>
             </div>
+
+            @if ($claims instanceof \Illuminate\Pagination\LengthAwarePaginator && $claims->hasPages())
+                @php
+                    $appendAnchor = static function (?string $url): string {
+                        if (! $url) {
+                            return '#tabel-berkas';
+                        }
+                        return str_contains($url, '#') ? $url : $url . '#tabel-berkas';
+                    };
+                @endphp
+
+                <div
+                    class="px-4 sm:px-5 py-3.5 border-t border-simincas-mist/70 bg-simincas-mist/15 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs">
+                    <div class="text-slate-500 text-center sm:text-left">
+                        Menampilkan <span class="font-bold text-slate-800">{{ $claims->firstItem() }}</span>–<span
+                            class="font-bold text-slate-800">{{ $claims->lastItem() }}</span>
+                        dari <span class="font-bold text-slate-800">{{ $claims->total() }}</span> data (15 / halaman)
+                    </div>
+
+                    <div class="flex items-center justify-center sm:justify-end gap-1.5 flex-wrap">
+                        @if ($claims->onFirstPage())
+                            <span
+                                class="px-3 py-1.5 rounded-xl border border-slate-200 bg-white/60 text-slate-300 cursor-not-allowed">
+                                Sebelumnya
+                            </span>
+                        @else
+                            <a href="{{ $appendAnchor($claims->previousPageUrl()) }}"
+                                class="px-3 py-1.5 rounded-xl border border-simincas-mist bg-white hover:bg-simincas-mist/40 text-simincas-forest font-bold transition">
+                                Sebelumnya
+                            </a>
+                        @endif
+
+                        @foreach ($claims->getUrlRange(max(1, $claims->currentPage() - 2), min($claims->lastPage(), $claims->currentPage() + 2)) as $page => $url)
+                            @if ($page === $claims->currentPage())
+                                <span class="px-3 py-1.5 rounded-xl bg-simincas-forest text-white font-bold shadow-xs">
+                                    {{ $page }}
+                                </span>
+                            @else
+                                <a href="{{ $appendAnchor($url) }}"
+                                    class="px-3 py-1.5 rounded-xl border border-simincas-mist bg-white hover:bg-simincas-mist/40 text-slate-700 font-semibold transition">
+                                    {{ $page }}
+                                </a>
+                            @endif
+                        @endforeach
+
+                        @if ($claims->hasMorePages())
+                            <a href="{{ $appendAnchor($claims->nextPageUrl()) }}"
+                                class="px-3 py-1.5 rounded-xl border border-simincas-mist bg-white hover:bg-simincas-mist/40 text-simincas-forest font-bold transition">
+                                Berikutnya
+                            </a>
+                        @else
+                            <span
+                                class="px-3 py-1.5 rounded-xl border border-slate-200 bg-white/60 text-slate-300 cursor-not-allowed">
+                                Berikutnya
+                            </span>
+                        @endif
+                    </div>
+                </div>
+            @endif
         </section>
+
+        <script>
+            document.addEventListener('DOMContentLoaded', function () {
+                if (window.location.hash === '#tabel-berkas') {
+                    const target = document.getElementById('tabel-berkas');
+                    if (target) {
+                        target.scrollIntoView({ behavior: 'instant', block: 'start' });
+                    }
+                }
+            });
+        </script>
 
         {{-- File Modal Terpisah --}}
         @include('dashboards.partials.modal-pemeriksaan-berkas')

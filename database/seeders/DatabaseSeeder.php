@@ -18,6 +18,7 @@ class DatabaseSeeder extends Seeder
             NotificationSeeder::class,
             AuditLogSeeder::class,
             ClaimScanFileSeeder::class,
+            PatientVisitDemoSeeder::class,
         ]);
     }
 }

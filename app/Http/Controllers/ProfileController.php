@@ -42,7 +42,6 @@ class ProfileController extends Controller
 
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:100'],
-            'phone' => ['nullable', 'string', 'max:25'],
         ]);
 
         // Otomatis menyesuaikan apakah tabel users memakai kolom full_name atau name
@@ -50,10 +49,6 @@ class ProfileController extends Controller
             $user->full_name = $validated['name'];
         } else {
             $user->name = $validated['name'];
-        }
-
-        if (Schema::hasColumn('users', 'phone')) {
-            $user->phone = $validated['phone'] ?? null;
         }
 
         $user->save();

@@ -18,7 +18,8 @@
         default => 'Admin Unit',
     };
 
-    $initials = strtoupper(mb_substr($userName, 0, 2));
+    $displayName = $user?->full_name ?? ($user?->name ?? $roleLabel);
+    $initials = strtoupper(mb_substr($displayName, 0, 2));
     $pageTitle = trim($__env->yieldContent('page-title', 'Dashboard'));
 @endphp
 
@@ -64,7 +65,7 @@
                 </span>
                 <span class="hidden md:block text-left leading-tight">
                     <span
-                        class="block text-xs font-bold text-slate-800 truncate max-w-[140px]">{{ $userName }}</span>
+                        class="block text-xs font-bold text-slate-800 truncate max-w-[140px]">{{ $displayName }}</span>
                     <span class="block text-[10px] font-semibold text-simincas-leaf">{{ $roleLabel }}</span>
                 </span>
                 <svg class="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" stroke-width="2"
